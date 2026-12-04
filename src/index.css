@@ -120,3 +120,19 @@ img { max-width: 100%; }
 @keyframes dlg-pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
 @media (max-width: 639px) { .dialog-pop { animation-name: dlg-sheet; } }
 @keyframes dlg-sheet { from { transform: translateY(100%); } to { transform: none; } }
+
+
+/* ---- Phone sizing: make the app feel like a real phone app, not a shrunk desktop page ---- */
+/* 100vh on phones includes the browser bars, which left the page looking short and cramped. */
+.min-h-screen { min-height: 100vh; min-height: 100dvh; }
+@media (max-width: 639px) {
+  /* Slightly larger, easier-to-read text on phones */
+  .text-xs { font-size: 0.8125rem; line-height: 1.25rem; }
+  .text-sm { font-size: 0.9375rem; line-height: 1.375rem; }
+  .text-\[10px\] { font-size: 11px; }
+  .text-\[11px\] { font-size: 12px; }
+  /* Comfortable tap targets */
+  main button, main a[class*="px-"] { min-height: 40px; }
+  /* Content fills the screen width */
+  main { padding-left: 1rem; padding-right: 1rem; padding-top: 1.25rem; }
+}
