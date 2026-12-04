@@ -179,9 +179,9 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Mobile tab bar */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-6 border-t border-slate-800 bg-slate-950/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]">
         {['/dashboard', '/buy', '/numbers', '/marketplace', '/wallet', '/profile'].map(to => NAV_ITEMS.find(n => n.to === to)!).map(item => (
-          <Link key={item.to} to={item.to} className={`relative flex flex-col items-center gap-1 py-2.5 text-[10px] font-semibold transition-colors ${isActive(item.to) ? 'text-emerald-700' : 'text-slate-500'}`}>
+          <Link key={item.to} to={item.to} className={`relative flex flex-col items-center gap-1 pt-3 pb-3 text-[11px] font-semibold transition-colors ${isActive(item.to) ? 'text-emerald-700' : 'text-slate-500'}`}>
             {isActive(item.to) && <span className="absolute top-0 inset-x-[28%] h-0.5 rounded-b-full bg-emerald-500" />}
-            <item.icon className="w-5 h-5" />
+            <item.icon className="w-6 h-6" />
             {item.to === '/marketplace' ? 'Market' : item.to === '/dashboard' ? 'Home' : item.label.split(' ')[0]}
             {item.to === '/numbers' && activeOrdersCount > 0 && <span className="absolute top-1.5 right-[30%] w-2 h-2 rounded-full bg-amber-400" />}
           </Link>
