@@ -1,0 +1,500 @@
+import type { Express, Request, Response, NextFunction } from 'express';
+import { db, MarketOrder, MarketSourceConfig, MarketProduct, User } from './db.js';
+
+/**
+ * Marketplace: accounts and logs sold from several sources on one page.
+ *  - mk1 and mk3 are reseller APIs with the "/categories, /products, /buy, /balance" layout.
+ *  - mk2 is a reseller API with the "/reseller/v1/products, /reseller/v1/orders" layout.
+ *  - manual is your own stock, filled from the admin panel.
+ * Every order remembers its source, so a problem with an account can be traced to where it was bought.
+ */
+type Style = 'v1' | 'reseller' | 'manual';
+export const MARKET_SOURCES: { id: string; style: Style; defaultLabel: string; defaultUrl: string; envKey: string }[] = [
+  { id: 'mk1', style: 'v1', defaultLabel: 'Marketplace 1', defaultUrl: 'https://rakibsocials.com/api/v1', envKey: 'MARKET1_API_KEY' },
+  { id: 'mk2', style: 'reseller', defaultLabel: 'Marketplace 2', defaultUrl: 'https://api.sujandepartment.com', envKey: 'MARKET2_API_KEY' },
+  { id: 'mk3', style: 'v1', defaultLabel: 'Marketplace 3', defaultUrl: 'https://lucylynxsocials.com/api/v1', envKey: 'MARKET3_API_KEY' },
+  { id: 'manual', style: 'manual', defaultLabel: 'Our Stock', defaultUrl: '', envKey: '' }
+];
+const meta = (id: string) => MARKET_SOURCES.find(s => s.id === id);
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const MAX_QTY = 20;
+
+export function sourceConfig(id: string): MarketSourceConfig {
+  const m = meta(id);
+  const saved = db.getSettings().market?.[id];
+  return {
+    label: (saved?.label || m?.defaultLabel || id).slice(0, 40),
+    apiUrl: saved?.apiUrl || m?.defaultUrl || '',
+    apiKey: saved?.apiKey || (m?.envKey ? process.env[m.envKey] || '' : ''),
+    enabled: saved?.enabled ?? true,
+    markupPercent: saved?.markupPercent !== undefined && saved.markupPercent >= 0 ? saved.markupPercent : 20,
+    markupFixed: saved?.markupFixed !== undefined && saved.markupFixed >= 0 ? saved.markupFixed : 0,
+    hidden: saved?.hidden || [],
+    overrides: saved?.overrides || {}
+  };
+}
+const isManual = (id: string) => meta(id)?.style === 'manual';
+const isConfigured = (id: string) => isManual(id) || (() => { const c = sourceConfig(id); return !!(c.apiKey && c.apiUrl); })();
+
+export class MarketError extends Error {
+  constructor(message: string, public status = 400, /** true when we cannot tell whether the provider accepted the request */ public ambiguous = false, public code = '') { super(message); }
+}
+
+// ------------------------------------------------------------------ provider HTTP
+function baseUrl(id: string): string {
+  const m = meta(id)!;
+  const url = sourceConfig(id).apiUrl.replace(/\/+$/, '');
+  return m.style === 'reseller' && !/\/reseller\/v1$/i.test(url) ? `${url}/reseller/v1` : url;
+}
+
+async function http(id: string, method: 'GET' | 'POST', path: string, opts: { query?: Record<string, string>; body?: unknown } = {}): Promise<any> {
+  const cfg = sourceConfig(id);
+  if (!cfg.apiKey || !cfg.apiUrl) throw new MarketError('This source is not set up yet.', 503);
+  const qs = opts.query ? '?' + new URLSearchParams(opts.query).toString() : '';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 25_000);
+  let status = 0; let text = '';
+  try {
+    const r = await fetch(baseUrl(id) + path + qs, {
+      method,
+      headers: { Authorization: `Bearer ${cfg.apiKey}`, Accept: 'application/json', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      signal: ctrl.signal
+    });
+    status = r.status; text = await r.text();
+  } catch (e: any) {
+    throw new MarketError(e?.name === 'AbortError' ? 'The provider took too long to answer.' : 'Could not reach the provider.', 502, true);
+  } finally { clearTimeout(timer); }
+  let data: any = null;
+  try { data = text ? JSON.parse(text) : null; } catch { /* handled below */ }
+  if (status >= 200 && status < 300) {
+    if (data === null) throw new MarketError('The provider sent an answer we could not read.', 502, true);
+    return data;
+  }
+  const code = data && typeof data.error === 'string' ? data.error : '';
+  const detail = data && (typeof data.detail === 'string' ? data.detail : typeof data.message === 'string' ? data.message : '') || code || `HTTP ${status}`;
+  // A 4xx means the provider refused. A 5xx may or may not have gone through.
+  throw new MarketError(detail, status, status >= 500, code);
+}
+
+// ------------------------------------------------------------------ catalog
+export interface MarketItem { id: string; name: string; category: string; price: number; stock: number | null; inStock: boolean }
+
+const arrayIn = (d: any): any[] => {
+  if (Array.isArray(d)) return d;
+  if (d && typeof d === 'object') for (const k of ['results', 'data', 'products', 'items']) { if (Array.isArray(d[k])) return d[k]; if (d[k] && Array.isArray(d[k].results)) return d[k].results; }
+  return [];
+};
+const num = (v: any): number | null => { if (v === null || v === undefined || v === '' || typeof v === 'boolean') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+
+function normalize(raw: any, catNames: Map<string, string>): MarketItem | null {
+  const id = raw?.id ?? raw?.product_id;
+  const name = raw?.name ?? raw?.title;
+  const price = num(raw?.price ?? raw?.rate ?? raw?.amount);
+  if (id === undefined || !name || price === null || price < 0) return null;
+  let stock: number | null = null;
+  for (const k of ['stock', 'stock_count', 'available', 'quantity', 'in_stock']) { const n = typeof raw[k] === 'boolean' ? null : num(raw[k]); if (n !== null) { stock = n; break; } }
+  let category = 'Other';
+  if (raw.category_id !== undefined && catNames.has(String(raw.category_id))) category = catNames.get(String(raw.category_id))!;
+  else if (typeof raw.category === 'string' && raw.category.trim()) category = raw.category.trim();
+  else if (raw.category && typeof raw.category.name === 'string') category = raw.category.name;
+  else if (typeof raw.category_name === 'string' && raw.category_name.trim()) category = raw.category_name.trim();
+  const flag = typeof raw.in_stock === 'boolean' ? raw.in_stock : undefined;
+  return { id: String(id), name: String(name).trim().slice(0, 200), category: category.slice(0, 80), price, stock, inStock: stock !== null ? stock > 0 && flag !== false : flag !== false };
+}
+
+const cache = new Map<string, { at: number; list: MarketItem[] }>();
+const CACHE_MS = 60_000;
+
+export async function fetchCatalog(id: string, force = false): Promise<MarketItem[]> {
+  const hit = cache.get(id);
+  if (hit && !force && Date.now() - hit.at < CACHE_MS) return hit.list;
+  try {
+    const style = meta(id)!.style;
+    const catNames = new Map<string, string>();
+    const items: MarketItem[] = [];
+    if (style === 'v1') {
+      try { for (const c of arrayIn(await http(id, 'GET', '/categories'))) if (c?.id !== undefined && c?.name) catNames.set(String(c.id), String(c.name)); } catch { /* categories are optional */ }
+      let total = Infinity; let firstId = '';
+      for (let page = 1; page <= 60 && items.length < total; page++) {
+        const d = await http(id, 'GET', '/products', { query: { page: String(page) } });
+        const rows = arrayIn(d);
+        if (rows.length === 0) break;
+        const key = String(rows[0]?.id ?? '');
+        if (page > 1 && key === firstId) break; // provider ignores paging: do not loop
+        if (page === 1) { firstId = key; total = num(d?.count) ?? Infinity; }
+        for (const r of rows) { const n = normalize(r, catNames); if (n) items.push(n); }
+        if (!d?.count && rows.length < 2) break;
+      }
+    } else {
+      for (const r of arrayIn(await http(id, 'GET', '/products'))) { const n = normalize(r, catNames); if (n) items.push(n); }
+    }
+    const uniq = [...new Map(items.map(i => [i.id, i])).values()].slice(0, 4000);
+    cache.set(id, { at: Date.now(), list: uniq });
+    return uniq;
+  } catch (e) {
+    if (hit) return hit.list;
+    throw e;
+  }
+}
+
+// ---- saved catalog: customers are served from the database at once; the provider is refreshed in the background
+const REFRESH_MS = 60_000;
+const inflight = new Map<string, Promise<MarketItem[]>>();
+function refreshInBackground(id: string): Promise<MarketItem[]> {
+  const cur = inflight.get(id); if (cur) return cur;
+  const p = fetchCatalog(id, true).then(list => {
+    const prev = db.getMarketCatalog(id);
+    if (!prev || JSON.stringify(prev.items) !== JSON.stringify(list)) db.saveMarketCatalog({ id, at: Date.now(), items: list });
+    return list;
+  }).finally(() => inflight.delete(id));
+  p.catch(e => console.error(`[market] refresh of ${id} failed: ${e?.message}`));
+  return p;
+}
+/** Instant: memory, then the saved copy. Only waits for the provider the very first time, when nothing is saved yet. */
+export async function getSavedCatalog(id: string): Promise<MarketItem[]> {
+  const mem = cache.get(id);
+  const snap = db.getMarketCatalog(id);
+  const best = mem && (!snap || mem.at >= snap.at) ? { at: mem.at, items: mem.list } : snap ? { at: snap.at, items: snap.items as MarketItem[] } : null;
+  if (!best) return refreshInBackground(id);
+  if (Date.now() - best.at > REFRESH_MS) refreshInBackground(id).catch(() => {});
+  return best.items;
+}
+export function startMarketPoller() {
+  const tick = () => { for (const s of MARKET_SOURCES) if (!isManual(s.id) && sourceConfig(s.id).enabled && isConfigured(s.id)) refreshInBackground(s.id).catch(() => {}); };
+  setTimeout(tick, 3000);
+  setInterval(tick, 5 * 60_000).unref?.();
+}
+
+export const sellPrice = (cfg: MarketSourceConfig, it: MarketItem) => {
+  const o = cfg.overrides[it.id];
+  if (typeof o === 'number' && o > 0) return round2(o);
+  return Math.max(1, round2(it.price * (1 + cfg.markupPercent / 100) + cfg.markupFixed));
+};
+
+const manualStockCount = (productId: string) => db.getMarketStock(productId).filter(i => !i.soldAt).length;
+function manualItems(): { p: MarketProduct; stock: number }[] { return db.getMarketProducts().filter(p => p.isActive).map(p => ({ p, stock: manualStockCount(p.id) })); }
+
+// ------------------------------------------------------------------ reading what a provider sent back after a purchase
+function flatten(v: any, depth = 0): string[] {
+  if (v === null || v === undefined || depth > 4) return [];
+  if (typeof v === 'string') return v.trim() ? [v.trim()] : [];
+  if (typeof v === 'number') return [String(v)];
+  if (Array.isArray(v)) return v.flatMap(x => flatten(x, depth + 1));
+  if (typeof v === 'object') {
+    for (const k of ['key', 'credentials', 'credential', 'account', 'content', 'value', 'data', 'login', 'details']) if (v[k] !== undefined) { const r = flatten(v[k], depth + 1); if (r.length) return r; }
+    return [JSON.stringify(v)];
+  }
+  return [];
+}
+function extractKeys(resp: any): string[] {
+  for (const k of ['keys', 'credentials', 'accounts', 'items', 'logs', 'delivery', 'data', 'details']) if (resp?.[k] !== undefined) { const r = flatten(resp[k]); if (r.length) return r.flatMap(x => (typeof resp[k] === 'string' ? x.split(/\r?\n/).filter(Boolean) : [x])); }
+  return [];
+}
+const pickOrderId = (r: any) => String(r?.order_id ?? r?.id ?? r?.data?.order_id ?? r?.data?.id ?? '');
+const pickCharge = (r: any): number | null => num(r?.charge ?? r?.total ?? r?.total_price ?? r?.price ?? r?.amount ?? r?.data?.charge ?? r?.data?.total);
+
+function refundCustomer(o: MarketOrder, why: string) {
+  const user = db.getUserById(o.userId);
+  const now = Date.now();
+  db.updateMarketOrder(o.id, { refunded: true, refundAmount: o.charge, status: 'REFUNDED' });
+  if (!user) return;
+  const bal = round2(user.balance + o.charge);
+  db.updateUser(user.id, { balance: bal });
+  db.addTransaction({ id: 'tx_ref_' + now + '_' + Math.random().toString(36).substring(2, 6), userId: user.id, type: 'REFUND', amount: o.charge, balanceAfter: bal, description: `${why} (marketplace order ${o.orderNo})`, referenceId: o.id, createdAt: now });
+  db.addNotification({ id: 'notif_' + now + '_r', userId: user.id, title: 'Marketplace refund', message: `₦${o.charge.toLocaleString()} for order ${o.orderNo} was returned to your wallet.`, type: 'REFUND_COMPLETED', read: false, createdAt: now });
+}
+
+// ------------------------------------------------------------------ routes
+interface Deps {
+  requireAuth: (req: Request, res: Response, next: NextFunction) => any;
+  requireAdmin: (req: Request, res: Response, next: NextFunction) => any;
+  requireAdminOrBot: (req: Request, res: Response, next: NextFunction) => any;
+  audit: (req: Request, action: string, target?: { type?: string; id?: string; label?: string }, details?: string) => void;
+}
+
+const clean = (v: unknown, max: number) => String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, max);
+
+function customerMessage(e: MarketError): string {
+  if (e.status === 409 || /stock|not enough/i.test(e.code + e.message)) return 'Sorry, this item just sold out or does not have enough left. Please try a smaller quantity or another item.';
+  if (e.status === 429) return 'Too many requests right now. Please wait a moment and try again.';
+  if (e.status === 404) return 'This item is no longer available.';
+  return 'This item cannot be bought right now. You were not charged. Please try again later or choose another.';
+}
+
+export function registerMarketRoutes(app: Express, deps: Deps) {
+  const { requireAuth, requireAdmin, requireAdminOrBot, audit } = deps;
+
+  const available = (id: string) => meta(id) && sourceConfig(id).enabled && isConfigured(id);
+
+  // ---- customers
+  app.get('/api/market/sources', requireAuth, (_req, res) => {
+    res.json({ sources: MARKET_SOURCES.filter(s => available(s.id) && (!isManual(s.id) || manualItems().length > 0)).map(s => ({ id: s.id, label: sourceConfig(s.id).label })) });
+  });
+
+  type Row = { id: string; name: string; category: string; price: number; stock: number | null; inStock: boolean; description?: string };
+  const listFor = async (id: string) => {
+    const cfg = sourceConfig(id);
+    let rows: Row[];
+    if (isManual(id)) rows = manualItems().map(({ p, stock }) => ({ id: p.id, name: p.name, category: p.category || 'Other', price: p.price, stock, inStock: stock > 0, description: p.description }));
+    else {
+      const hidden = new Set(cfg.hidden);
+      rows = (await getSavedCatalog(id)).filter(i => !hidden.has(i.id)).map(i => ({ id: i.id, name: i.name, category: i.category, price: sellPrice(cfg, i), stock: i.stock, inStock: i.inStock }));
+    }
+    const groups = new Map<string, Row[]>();
+    for (const r of rows) { const a = groups.get(r.category) || []; a.push(r); groups.set(r.category, a); }
+    return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([category, products]) => ({ category, products }));
+  };
+  const visibleSources = () => MARKET_SOURCES.filter(s => available(s.id) && (!isManual(s.id) || manualItems().length > 0));
+
+  app.get('/api/market/:source/products', requireAuth, async (req, res) => {
+    const id = req.params.source;
+    if (!meta(id) || !available(id)) return res.status(404).json({ error: 'This marketplace is not available yet.' });
+    try { res.json({ categories: await listFor(id) }); }
+    catch { res.status(502).json({ error: 'The marketplace is not available right now. Please try again shortly.' }); }
+  });
+
+  /** Everything for the Marketplace page in one request, served from the saved catalog so it opens instantly. */
+  app.get('/api/market/home', requireAuth, async (_req, res) => {
+    const out = await Promise.all(visibleSources().map(async s => {
+      try { return { id: s.id, label: sourceConfig(s.id).label, categories: await listFor(s.id), error: '' }; }
+      catch { return { id: s.id, label: sourceConfig(s.id).label, categories: [], error: 'Not available right now. Please try again shortly.' }; }
+    }));
+    res.json({ sources: out });
+  });
+
+  app.post('/api/market/buy', requireAuth, async (req, res) => {
+    const authUser = (req as any).user as User;
+    const sourceId = String(req.body?.sourceId || '');
+    const productId = String(req.body?.productId || '');
+    const qty = Number(req.body?.quantity ?? 1);
+    if (!meta(sourceId) || !available(sourceId)) return res.status(404).json({ error: 'This marketplace is not available.' });
+    if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) return res.status(400).json({ error: `You can buy between 1 and ${MAX_QTY} at a time.` });
+    const cfg = sourceConfig(sourceId);
+    const now = Date.now();
+    const orderId = 'mkt_' + now + '_' + Math.random().toString(36).substring(2, 6);
+    const base = { id: orderId, sourceId, sourceLabel: cfg.label, quantity: qty, refunded: false, refundAmount: 0, createdAt: now };
+
+    const finish = (o: MarketOrder, balance: number) => {
+      db.addMarketOrder(o);
+      db.addTransaction({ id: 'tx_pur_' + now + '_' + Math.random().toString(36).substring(2, 6), userId: o.userId, type: 'PURCHASE', amount: o.charge, balanceAfter: balance, description: `Marketplace: ${qty} × ${o.productName} (order ${o.orderNo})`, referenceId: o.id, createdAt: now });
+      db.addNotification({ id: 'notif_' + now, userId: o.userId, title: o.status === 'REVIEW' ? 'Order is being confirmed' : 'Purchase complete', message: o.status === 'REVIEW' ? `Order ${o.orderNo} is being confirmed. If it cannot be delivered your money is returned.` : `Your order ${o.orderNo} is ready. Open Marketplace > My orders.`, type: 'PURCHASE_SUCCESS', read: false, createdAt: now });
+      return { success: true, newBalance: balance, order: customerOrder(o) };
+    };
+
+    // ---- your own stock: everything happens without waiting, so one account can never be sold twice
+    if (isManual(sourceId)) {
+      const p = db.getMarketProductById(productId);
+      if (!p || !p.isActive) return res.status(404).json({ error: 'This item is not available.' });
+      const user = db.getUserById(authUser.id)!;
+      if (user.isRestricted) return res.status(403).json({ error: 'Your account is restricted and cannot buy right now. Please contact support.' });
+      const charge = round2(p.price * qty);
+      if (manualStockCount(p.id) < qty) return res.status(409).json({ error: 'Sorry, there is not enough left of this item.' });
+      if (user.balance < charge) return res.status(400).json({ error: `Insufficient wallet balance. This costs ₦${charge.toLocaleString()} but you have ₦${user.balance.toLocaleString()}. Please fund your wallet.`, requiredAmount: charge, currentBalance: user.balance });
+      const items = db.takeMarketStock(p.id, qty, orderId)!;
+      const balance = round2(user.balance - charge);
+      db.updateUser(user.id, { balance });
+      return res.json(finish({ ...base, orderNo: db.newOrderNo(), providerOrderId: '', productId: p.id, productName: p.name, category: p.category || 'Other', userId: user.id, customerName: user.name, customerEmail: user.email, charge, cost: round2(p.costPrice * qty), keys: items.map(i => i.content), status: 'DELIVERED', note: '' }, balance));
+    }
+
+    // ---- provider sources
+    let item: MarketItem | undefined;
+    try {
+      const stale = (cache.get(sourceId)?.at || 0) < now - 20_000;
+      item = (await fetchCatalog(sourceId, stale)).find(i => i.id === productId);
+    } catch { return res.status(502).json({ error: 'The marketplace is not available right now. Please try again shortly.' }); }
+    if (!item || cfg.hidden.includes(item.id)) return res.status(404).json({ error: 'This item is no longer available.' });
+    if (!item.inStock || (item.stock !== null && item.stock < qty)) return res.status(409).json({ error: 'Sorry, there is not enough left of this item.' });
+
+    const unit = sellPrice(cfg, item);
+    const charge = round2(unit * qty);
+    const user = db.getUserById(authUser.id)!;
+    if (user.isRestricted) return res.status(403).json({ error: 'Your account is restricted and cannot buy right now. Please contact support.' });
+    if (user.balance < charge) return res.status(400).json({ error: `Insufficient wallet balance. This costs ₦${charge.toLocaleString()} but you have ₦${user.balance.toLocaleString()}. Please fund your wallet.`, requiredAmount: charge, currentBalance: user.balance });
+    db.updateUser(user.id, { balance: round2(user.balance - charge) }); // hold the money before calling the provider
+    const release = () => { const u = db.getUserById(user.id); if (u) db.updateUser(user.id, { balance: round2(u.balance + charge) }); };
+
+    let providerOrderId = ''; let keys: string[] = []; let cost = round2(item.price * qty); let status: MarketOrder['status'] = 'DELIVERED'; let note = '';
+    try {
+      const style = meta(sourceId)!.style;
+      const r = style === 'v1'
+        ? await http(sourceId, 'POST', '/buy', { body: { product: Number.isNaN(Number(item.id)) ? item.id : Number(item.id), quantity: qty } })
+        : await http(sourceId, 'POST', '/orders', { body: { product_id: Number.isNaN(Number(item.id)) ? item.id : Number(item.id), quantity: qty } });
+      providerOrderId = pickOrderId(r);
+      const c = pickCharge(r); if (c !== null) cost = round2(c);
+      keys = extractKeys(r);
+      if (keys.length === 0) { status = 'REVIEW'; note = `The provider accepted the order but no accounts could be read from its answer. Raw answer: ${JSON.stringify(r).slice(0, 1500)}`; }
+      cache.delete(sourceId); refreshInBackground(sourceId).catch(() => {});
+    } catch (e: any) {
+      const err = e instanceof MarketError ? e : new MarketError('Unexpected error', 500, true);
+      console.error(`[market] buy failed on ${sourceId} (product ${item.id}): ${err.status} ${err.message}`);
+      if (err.status === 409) { cache.delete(sourceId); refreshInBackground(sourceId).catch(() => {}); }
+      if (!err.ambiguous) { release(); return res.status(err.status === 409 ? 409 : 400).json({ error: customerMessage(err) }); }
+      status = 'REVIEW'; note = `Provider did not confirm: ${err.message}`; // might have gone through: keep the money held for the admin to decide
+    }
+    const balance = db.getUserById(user.id)!.balance;
+    res.json(finish({ ...base, orderNo: db.newOrderNo(), providerOrderId, productId: item.id, productName: item.name, category: item.category, userId: user.id, customerName: user.name, customerEmail: user.email, charge, cost, keys, status, note }, balance));
+  });
+
+  const customerOrder = (o: MarketOrder) => ({
+    id: o.id, orderNo: o.orderNo, sourceLabel: o.sourceLabel, productName: o.productName, category: o.category, quantity: o.quantity, charge: o.charge,
+    status: o.status, keys: o.status === 'DELIVERED' ? o.keys : [], refunded: o.refunded, refundAmount: o.refundAmount, createdAt: o.createdAt
+  });
+  app.get('/api/market/orders', requireAuth, (req, res) => {
+    const user = (req as any).user as User;
+    res.json({ orders: db.getMarketOrdersByUser(user.id).slice(0, 200).map(customerOrder) });
+  });
+
+  // ---- admin: sources
+  const mask = (k: string) => (!k ? 'Not set' : k.length >= 16 ? `${k.slice(0, 4)}...${k.slice(-4)}` : 'Saved');
+  const sourceOr404 = (req: Request, res: Response) => { if (!meta(req.params.source)) { res.status(404).json({ error: 'Unknown source.' }); return null; } return req.params.source; };
+
+  app.get('/api/admin/market/sources', requireAdmin, (_req, res) => {
+    res.json({ sources: MARKET_SOURCES.map(s => { const c = sourceConfig(s.id); return { id: s.id, manual: s.style === 'manual', defaultLabel: s.defaultLabel, label: c.label, apiUrl: c.apiUrl, keyConfigured: !!c.apiKey, keyMasked: mask(c.apiKey), enabled: c.enabled, markupPercent: c.markupPercent, markupFixed: c.markupFixed, hiddenCount: c.hidden.length, overrideCount: Object.keys(c.overrides).length, available: !!available(s.id) }; }) });
+  });
+
+  app.put('/api/admin/market/:source/settings', requireAdmin, (req, res) => {
+    const id = sourceOr404(req, res); if (!id) return;
+    const b = req.body || {}; const cur = sourceConfig(id); const next: MarketSourceConfig = { ...cur };
+    if (b.label !== undefined) { const l = clean(b.label, 40); if (!l) return res.status(400).json({ error: 'The name cannot be empty.' }); next.label = l; }
+    if (b.enabled !== undefined) next.enabled = !!b.enabled;
+    if (b.markupPercent !== undefined) { const m = Number(b.markupPercent); if (!Number.isFinite(m) || m < 0 || m > 1000) return res.status(400).json({ error: 'Profit percent must be between 0 and 1000.' }); next.markupPercent = m; }
+    if (b.markupFixed !== undefined) { const m = Number(b.markupFixed); if (!Number.isFinite(m) || m < 0 || m > 1_000_000) return res.status(400).json({ error: 'Fixed profit must be 0 or more.' }); next.markupFixed = m; }
+    if (!isManual(id)) {
+      if (b.apiUrl !== undefined) { const u = String(b.apiUrl).trim(); if (u && !/^https:\/\/\S+$/i.test(u)) return res.status(400).json({ error: 'The API address must start with https://' }); next.apiUrl = u; }
+      if (b.apiKey !== undefined && String(b.apiKey).trim()) next.apiKey = String(b.apiKey).trim();
+    }
+    db.updateSettings({ market: { ...(db.getSettings().market || {}), [id]: next } });
+    cache.delete(id);
+    if (!isManual(id) && next.enabled && next.apiKey) refreshInBackground(id).catch(() => {});
+    audit(req, 'MARKET_SETTINGS', { type: 'market-source', id }, `Changed: ${Object.keys(b).filter(k => k !== 'apiKey').join(', ')}${b.apiKey ? ', apiKey' : ''}`);
+    res.json({ success: true });
+  });
+
+  /** Checks the key works and shows what the provider really sends, so a wrong address or layout is easy to spot. */
+  app.post('/api/admin/market/:source/test', requireAdmin, async (req, res) => {
+    const id = sourceOr404(req, res); if (!id || isManual(id)) return res.status(400).json({ error: 'Nothing to test here.' });
+    try {
+      const bal = await http(id, 'GET', '/balance');
+      const list = await refreshInBackground(id);
+      const sample = list[0];
+      res.json({ ok: true, balance: bal?.balance ?? bal?.data?.balance ?? null, currency: bal?.currency ?? bal?.data?.currency ?? '', products: list.length, sample: sample ? `${sample.name} • ${sample.category} • ₦${sample.price} • stock ${sample.stock ?? 'unknown'}` : 'No products were returned.', rawBalance: JSON.stringify(bal).slice(0, 300) });
+    } catch (e: any) { res.json({ ok: false, error: e.message || 'Failed', status: e.status || 0 }); }
+  });
+
+  app.get('/api/admin/market/:source/products', requireAdmin, async (req, res) => {
+    const id = sourceOr404(req, res); if (!id || isManual(id)) return res.status(400).json({ error: 'Use the manual stock section for your own products.' });
+    try {
+      const cfg = sourceConfig(id); const hidden = new Set(cfg.hidden);
+      const list = req.query.refresh === '1' ? await refreshInBackground(id) : await getSavedCatalog(id);
+      res.json({ products: list.map(i => ({ ...i, sellPrice: sellPrice(cfg, i), hidden: hidden.has(i.id), override: cfg.overrides[i.id] ?? null })) });
+    } catch (e: any) { res.status(e.status && e.status < 600 ? 502 : 502).json({ error: e.message || 'Could not load products.' }); }
+  });
+
+  app.post('/api/admin/market/:source/hidden', requireAdmin, (req, res) => {
+    const id = sourceOr404(req, res); if (!id) return;
+    const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 5000) : [];
+    const cfg = sourceConfig(id); const set = new Set(cfg.hidden);
+    for (const x of ids) req.body.hidden ? set.add(x) : set.delete(x);
+    db.updateSettings({ market: { ...(db.getSettings().market || {}), [id]: { ...cfg, hidden: [...set] } } });
+    audit(req, 'MARKET_VISIBILITY', { type: 'market-source', id }, `${req.body.hidden ? 'Hid' : 'Showed'} ${ids.length} products`);
+    res.json({ success: true });
+  });
+
+  app.post('/api/admin/market/:source/override', requireAdmin, (req, res) => {
+    const id = sourceOr404(req, res); if (!id) return;
+    const pid = String(req.body?.productId || ''); const price = req.body?.price;
+    if (!pid) return res.status(400).json({ error: 'Missing product.' });
+    const cfg = sourceConfig(id); const overrides = { ...cfg.overrides };
+    if (price === null || price === '' || price === undefined) delete overrides[pid];
+    else { const n = Number(price); if (!Number.isFinite(n) || n <= 0 || n > 10_000_000) return res.status(400).json({ error: 'Type a price above zero.' }); overrides[pid] = round2(n); }
+    db.updateSettings({ market: { ...(db.getSettings().market || {}), [id]: { ...cfg, overrides } } });
+    audit(req, 'MARKET_PRICE_OVERRIDE', { type: 'market-source', id, label: pid }, price ? `₦${price}` : 'Removed');
+    res.json({ success: true });
+  });
+
+  // ---- admin: your own stock
+  const manualView = (p: MarketProduct) => { const items = db.getMarketStock(p.id); return { ...p, stock: items.filter(i => !i.soldAt).length, sold: items.filter(i => i.soldAt).length }; };
+  app.get('/api/admin/market/manual/products', requireAdminOrBot, (_req, res) => { res.json({ products: db.getMarketProducts().map(manualView) }); });
+
+  const readManual = (b: any, cur?: MarketProduct) => {
+    const d: Partial<MarketProduct> = {};
+    if (b.name !== undefined || !cur) { d.name = clean(b.name, 120); if (!d.name) return { error: 'Please type a name.' }; }
+    if (b.description !== undefined) d.description = clean(b.description, 1000);
+    if (b.category !== undefined || !cur) d.category = clean(b.category, 60) || 'Other';
+    if (b.price !== undefined || !cur) { const n = Number(b.price); if (!Number.isFinite(n) || n <= 0 || n > 10_000_000) return { error: 'Please type a price above zero.' }; d.price = round2(n); }
+    if (b.costPrice !== undefined) { const n = Number(b.costPrice || 0); if (!Number.isFinite(n) || n < 0) return { error: 'Cost must be 0 or more.' }; d.costPrice = round2(n); }
+    if (b.isActive !== undefined) d.isActive = !!b.isActive;
+    return { data: d };
+  };
+  app.post('/api/admin/market/manual/products', requireAdmin, (req, res) => {
+    const r = readManual(req.body || {}); if (r.error) return res.status(400).json({ error: r.error });
+    const p: MarketProduct = { id: 'mkp_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6), name: '', description: '', category: 'Other', price: 0, costPrice: 0, isActive: true, createdAt: Date.now(), ...r.data };
+    db.addMarketProduct(p); audit(req, 'MARKET_PRODUCT_CREATED', { type: 'market-product', id: p.id, label: p.name });
+    res.json({ success: true, product: manualView(p) });
+  });
+  app.put('/api/admin/market/manual/products/:id', requireAdmin, (req, res) => {
+    const cur = db.getMarketProductById(req.params.id); if (!cur) return res.status(404).json({ error: 'Product not found.' });
+    const r = readManual(req.body || {}, cur); if (r.error) return res.status(400).json({ error: r.error });
+    const p = db.updateMarketProduct(cur.id, r.data!)!; audit(req, 'MARKET_PRODUCT_UPDATED', { type: 'market-product', id: p.id, label: p.name });
+    res.json({ success: true, product: manualView(p) });
+  });
+  app.delete('/api/admin/market/manual/products/:id', requireAdmin, (req, res) => {
+    const p = db.getMarketProductById(req.params.id); if (!p) return res.status(404).json({ error: 'Product not found.' });
+    if (db.getMarketStock(p.id).some(i => i.soldAt)) { db.updateMarketProduct(p.id, { isActive: false }); audit(req, 'MARKET_PRODUCT_HIDDEN', { type: 'market-product', id: p.id, label: p.name }); return res.json({ success: true, hidden: true }); }
+    db.deleteMarketProduct(p.id); audit(req, 'MARKET_PRODUCT_DELETED', { type: 'market-product', id: p.id, label: p.name });
+    res.json({ success: true, hidden: false });
+  });
+  app.get('/api/admin/market/manual/products/:id/stock', requireAdmin, (req, res) => {
+    res.json({ items: db.getMarketStock(req.params.id).sort((a, b) => b.createdAt - a.createdAt).slice(0, 500) });
+  });
+  /** Paste many accounts at once: one per line, or separated by blank lines when each account has several lines. */
+  app.post('/api/admin/market/manual/products/:id/stock', requireAdmin, (req, res) => {
+    const p = db.getMarketProductById(req.params.id); if (!p) return res.status(404).json({ error: 'Product not found.' });
+    const text = String(req.body?.text || '').replace(/\r\n/g, '\n');
+    const parts = (req.body?.mode === 'blank' ? text.split(/\n\s*\n/) : text.split('\n')).map(s => s.trim()).filter(Boolean);
+    if (parts.length === 0) return res.status(400).json({ error: 'Paste at least one account.' });
+    if (parts.length > 5000) return res.status(400).json({ error: 'Add up to 5000 at a time.' });
+    if (parts.some(s => s.length > 4000)) return res.status(400).json({ error: 'One item is too long (4000 characters at most).' });
+    const now = Date.now();
+    db.addMarketStock(parts.map((content, i) => ({ id: 'mks_' + now + '_' + i + '_' + Math.random().toString(36).substring(2, 5), productId: p.id, content, createdAt: now + i, soldAt: null, orderId: '' })));
+    audit(req, 'MARKET_STOCK_ADDED', { type: 'market-product', id: p.id, label: p.name }, `${parts.length} items`);
+    res.json({ success: true, added: parts.length });
+  });
+  app.delete('/api/admin/market/manual/stock/:itemId', requireAdmin, (req, res) => {
+    if (!db.deleteMarketStockItem(req.params.itemId)) return res.status(404).json({ error: 'Item not found or already sold.' });
+    res.json({ success: true });
+  });
+
+  // ---- admin: orders (every one shows where it came from)
+  app.get('/api/admin/market/orders', requireAdminOrBot, (req, res) => {
+    const q = String(req.query.search || '').trim().toLowerCase().replace(/^#/, ''); const source = String(req.query.source || ''); const status = String(req.query.status || '');
+    let list = db.getMarketOrders();
+    if (source) list = list.filter(o => o.sourceId === source);
+    if (status) list = list.filter(o => o.status === status);
+    if (q) list = list.filter(o => o.orderNo.toLowerCase().includes(q) || o.productName.toLowerCase().includes(q) || o.customerEmail.toLowerCase().includes(q) || o.customerName.toLowerCase().includes(q) || o.providerOrderId === q || o.keys.some(k => k.toLowerCase().includes(q)));
+    res.json({ orders: list.slice(0, 300) });
+  });
+
+  app.post('/api/admin/market/orders/:id/refund', requireAdmin, (req, res) => {
+    const o = db.getMarketOrderById(req.params.id); if (!o) return res.status(404).json({ error: 'Order not found.' });
+    if (o.refunded) return res.status(400).json({ error: 'This order has already been refunded.' });
+    const reason = clean(req.body?.reason, 200); if (!reason) return res.status(400).json({ error: 'Please type a short reason for the refund.' });
+    refundCustomer(o, `Admin refund: ${reason}`);
+    db.updateMarketOrder(o.id, { note: `Refunded by admin: ${reason}` });
+    audit(req, 'MARKET_REFUNDED', { type: 'market-order', id: o.id, label: o.orderNo }, `₦${o.charge} to ${o.customerEmail} (${o.sourceLabel}). Reason: ${reason}`);
+    res.json({ success: true });
+  });
+
+  /** For an order stuck in "being confirmed": paste the accounts you got from the provider and deliver them. */
+  app.post('/api/admin/market/orders/:id/deliver', requireAdmin, (req, res) => {
+    const o = db.getMarketOrderById(req.params.id); if (!o) return res.status(404).json({ error: 'Order not found.' });
+    if (o.status !== 'REVIEW') return res.status(400).json({ error: 'Only orders that are being confirmed can be delivered by hand.' });
+    const keys = String(req.body?.keys || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean).slice(0, 200);
+    if (keys.length === 0) return res.status(400).json({ error: 'Paste the accounts to deliver, one per line.' });
+    db.updateMarketOrder(o.id, { keys, status: 'DELIVERED', note: `Delivered by admin. ${o.note}`.slice(0, 1800) });
+    db.addNotification({ id: 'notif_' + Date.now(), userId: o.userId, title: 'Your order is ready', message: `Order ${o.orderNo} is ready. Open Marketplace > My orders.`, type: 'PURCHASE_SUCCESS', read: false, createdAt: Date.now() });
+    audit(req, 'MARKET_DELIVERED_MANUALLY', { type: 'market-order', id: o.id, label: o.orderNo }, `${keys.length} items`);
+    res.json({ success: true });
+  });
+}
