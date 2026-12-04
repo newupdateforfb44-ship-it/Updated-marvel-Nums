@@ -38,7 +38,7 @@ export interface CustomerDetails {
 }
 
 export interface ServerOption {
-  id: 'grizzly' | 'server1' | 'server2' | 'server3';
+  id: 'grizzly';
   name: string;
   type: 'USA_ONLY' | 'WORLDWIDE';
   description: string;
@@ -72,7 +72,7 @@ export interface Order {
   userId: string;
   customerName: string;
   customerEmail: string;
-  serverId: 'grizzly' | 'server1' | 'server2' | 'server3';
+  serverId: 'grizzly';
   serverName: string;
   countryCode: string;
   countryName: string;
@@ -165,13 +165,9 @@ export interface AdminStats {
   providerBalance: number;
   providerBalanceCurrency: string;
   providerStatus: 'CONNECTED' | 'DISCONNECTED';
-  server1Enabled: boolean;
-  server2Enabled: boolean;
-  server3Enabled: boolean;
 }
 
 export interface AdminSettings {
-  benotpApiKey: string;
   grizzlyApiKey?: string;
   grizzlyEnabled?: boolean;
   usdToNgn?: number;
@@ -179,9 +175,6 @@ export interface AdminSettings {
   currencyRateToNgn: number;
   markupType: 'FIXED' | 'PERCENTAGE';
   markupValue: number;
-  server1Enabled: boolean;
-  server2Enabled: boolean;
-  server3Enabled: boolean;
   telegramBotToken: string;
   telegramChatId: string;
   telegramEnabled: boolean;

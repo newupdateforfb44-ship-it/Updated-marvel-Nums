@@ -1,11 +1,91 @@
 import { db, DiagnosticsLog } from './db.js';
-import { resolveFlagForCountry } from './benotpService.js';
 
 /**
  * Grizzly SMS (customer API, "sms-activate" style): one address, an `action` and our api_key.
  * Prices come in US dollars, so every price is converted to naira with the admin's rate and the profit markup is added.
  * The key lives in Admin > Provider & Diagnostics (or the GRIZZLY_API_KEY setting), never in the code.
  */
+export function resolveFlagForCountry(name: string, code: string): string {
+  const cleanName = (name || '').toLowerCase().trim();
+  const cleanCode = (code || '').toUpperCase().trim();
+
+  const map: Record<string, string> = {
+    'us': '🇺🇸', 'usa': '🇺🇸', 'united states': '🇺🇸',
+    'gb': '🇬🇧', 'uk': '🇬🇧', 'united kingdom': '🇬🇧',
+    'ca': '🇨🇦', 'canada': '🇨🇦',
+    'ng': '🇳🇬', 'nigeria': '🇳🇬',
+    'gh': '🇬🇭', 'ghana': '🇬🇭',
+    'ke': '🇰🇪', 'kenya': '🇰🇪',
+    'za': '🇿🇦', 'south africa': '🇿🇦',
+    'de': '🇩🇪', 'germany': '🇩🇪',
+    'fr': '🇫🇷', 'france': '🇫🇷',
+    'nl': '🇳🇱', 'netherlands': '🇳🇱',
+    'in': '🇮🇳', 'india': '🇮🇳',
+    'br': '🇧🇷', 'brazil': '🇧🇷',
+    'ph': '🇵🇭', 'philippines': '🇵🇭',
+    'id': '🇮🇩', 'indonesia': '🇮🇩',
+    'ru': '🇷🇺', 'russia': '🇷🇺',
+    'ua': '🇺🇦', 'ukraine': '🇺🇦',
+    'tr': '🇹🇷', 'turkey': '🇹🇷',
+    'vn': '🇻🇳', 'vietnam': '🇻🇳',
+    'es': '🇪🇸', 'spain': '🇪🇸',
+    'it': '🇮🇹', 'italy': '🇮🇹',
+    'pl': '🇵🇱', 'poland': '🇵🇱',
+    'se': '🇸🇪', 'sweden': '🇸🇪',
+    'ch': '🇨🇭', 'switzerland': '🇨🇭',
+    'pt': '🇵🇹', 'portugal': '🇵🇹',
+    'ro': '🇷🇴', 'romania': '🇷🇴',
+    'cz': '🇨🇿', 'czech republic': '🇨🇿',
+    'at': '🇦🇹', 'austria': '🇦🇹',
+    'be': '🇧🇪', 'belgium': '🇧🇪',
+    'ie': '🇮🇪', 'ireland': '🇮🇪',
+    'fi': '🇫🇮', 'finland': '🇫🇮',
+    'no': '🇳🇴', 'norway': '🇳🇴',
+    'dk': '🇩🇰', 'denmark': '🇩🇰',
+    'gr': '🇬🇷', 'greece': '🇬🇷',
+    'eg': '🇪🇬', 'egypt': '🇪🇬',
+    'ug': '🇺🇬', 'uganda': '🇺🇬',
+    'tz': '🇹🇿', 'tanzania': '🇹🇿',
+    'cm': '🇨🇲', 'cameroon': '🇨🇲',
+    'ci': '🇨🇮', 'ivory coast': '🇨🇮',
+    'sn': '🇸🇳', 'senegal': '🇸🇳',
+    'rw': '🇷🇼', 'rwanda': '🇷🇼',
+    'my': '🇲🇾', 'malaysia': '🇲🇾',
+    'th': '🇹🇭', 'thailand': '🇹🇭',
+    'sg': '🇸🇬', 'singapore': '🇸🇬',
+    'pk': '🇵🇰', 'pakistan': '🇵🇰',
+    'bd': '🇧🇩', 'bangladesh': '🇧🇩',
+    'cn': '🇨🇳', 'china': '🇨🇳',
+    'jp': '🇯🇵', 'japan': '🇯🇵',
+    'kr': '🇰🇷', 'south korea': '🇰🇷',
+    'au': '🇦🇺', 'australia': '🇦🇺',
+    'nz': '🇳🇿', 'new zealand': '🇳🇿',
+    'il': '🇮🇱', 'israel': '🇮🇱',
+    'ae': '🇦🇪', 'uae': '🇦🇪', 'united arab emirates': '🇦🇪',
+    'sa': '🇸🇦', 'saudi arabia': '🇸🇦',
+    'mx': '🇲🇽', 'mexico': '🇲🇽',
+    'ar': '🇦🇷', 'argentina': '🇦🇷',
+    'co': '🇨🇴', 'colombia': '🇨🇴',
+    'cl': '🇨🇱', 'chile': '🇨🇱',
+    'pe': '🇵🇪', 'peru': '🇵🇪'
+  };
+
+  if (cleanCode && map[cleanCode.toLowerCase()]) return map[cleanCode.toLowerCase()];
+  if (cleanName && map[cleanName]) return map[cleanName];
+
+  for (const [key, flag] of Object.entries(map)) {
+    if (key.length > 3 && cleanName.includes(key)) return flag;
+  }
+
+  if (cleanCode && cleanCode.length === 2 && /^[A-Z]{2}$/.test(cleanCode)) {
+    const first = cleanCode.charCodeAt(0) - 65 + 0x1F1E6;
+    const second = cleanCode.charCodeAt(1) - 65 + 0x1F1E6;
+    return String.fromCodePoint(first, second);
+  }
+
+  return '🌐';
+}
+
 const BASE_URL = () => process.env.GRIZZLY_BASE_URL || 'https://api.grizzlysms.com/stubs/handler_api.php';
 
 const ERRORS: Record<string, string> = {

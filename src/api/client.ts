@@ -185,15 +185,15 @@ export const api = {
     return request<{ servers: ServerOption[] }>('/services/servers');
   },
 
-  async getCountries(server: 'grizzly' | 'server1' | 'server2' | 'server3') {
+  async getCountries(server: 'grizzly') {
     return request<{ countries: Country[] }>(`/services/countries?server=${server}`);
   },
 
-  async getServices(server: 'grizzly' | 'server1' | 'server2' | 'server3', countryId: string) {
+  async getServices(server: 'grizzly', countryId: string) {
     return request<{ services: ServiceItem[] }>(`/services/list?server=${server}&country=${encodeURIComponent(countryId)}`);
   },
 
-  async getPrice(server: 'grizzly' | 'server1' | 'server2' | 'server3', countryId: string, service: string) {
+  async getPrice(server: 'grizzly', countryId: string, service: string) {
     return request<{ providerPrice: number; customerPrice: number; available: boolean }>(
       `/services/price?server=${server}&country=${encodeURIComponent(countryId)}&service=${encodeURIComponent(service)}`
     );
@@ -201,7 +201,7 @@ export const api = {
 
   // Orders
   async buyNumber(data: {
-    serverId: 'grizzly' | 'server1' | 'server2' | 'server3';
+    serverId: 'grizzly';
     countryId: string;
     countryName: string;
     serviceCode: string;

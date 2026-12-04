@@ -447,7 +447,7 @@ app.get('/api/services/countries', async (req, res) => {
 app.get('/api/services/list', async (req, res) => {
   try {
     const serverId = (req.query.server as any) || 'grizzly';
-    const countryId = String(req.query.country || (serverId === 'server1' ? '187' : '0'));
+    const countryId = String(req.query.country || '0');
     const services = await numberProvider.getServices(serverId, countryId);
     res.json({ services });
   } catch (err: any) {
@@ -484,26 +484,17 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
 
     // 1. Verify server is enabled by admin
     const settings = db.getSettings();
-    if (!['grizzly', 'server1', 'server2', 'server3'].includes(serverId)) {
-      return res.status(400).json({ error: 'Please choose a server.' });
+    if (serverId !== 'grizzly') {
+      return res.status(400).json({ error: 'Please choose Grizzly SMS.' });
     }
-    if (serverId === 'grizzly' && (settings.grizzlyEnabled === false || !grizzlyService.isConfigured())) {
+    if (settings.grizzlyEnabled === false || !grizzlyService.isConfigured()) {
       return res.status(400).json({ error: 'Numbers are temporarily unavailable. Please try again later.' });
-    }
-    if (serverId === 'server1' && !settings.server1Enabled) {
-      return res.status(400).json({ error: 'Server 1 is currently undergoing maintenance. Please select Server 2 or Server 3.' });
-    }
-    if (serverId === 'server2' && !settings.server2Enabled) {
-      return res.status(400).json({ error: 'Server 2 is currently undergoing maintenance. Please select Server 1 or Server 3.' });
-    }
-    if (serverId === 'server3' && !settings.server3Enabled) {
-      return res.status(400).json({ error: 'Server 3 is currently undergoing maintenance. Please select Server 1 or Server 2.' });
     }
 
     // 2. Fetch live price
     const priceInfo = await numberProvider.getRealtimePrice(
       serverId,
-      countryId || (serverId === 'server1' ? '187' : '0'),
+      countryId,
       serviceCode
     );
 
@@ -531,12 +522,12 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
       if (u) db.updateUser(user.id, { balance: u.balance + customerPrice });
     };
 
-    // 4. Send purchase request to real BenOTP provider
+    // 4. Send purchase request to Grizzly SMS
     let purchaseResult: Awaited<ReturnType<typeof numberProvider.purchaseNumber>>;
     try {
       purchaseResult = await numberProvider.purchaseNumber(
         serverId,
-        countryId || (serverId === 'server1' ? '187' : '0'),
+        countryId,
         serviceCode,
         priceInfo.providerPrice
       );
@@ -578,9 +569,9 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
       customerName: user.name,
       customerEmail: user.email,
       serverId,
-      serverName: serverId === 'grizzly' ? 'Server 1 — All Countries' : serverId === 'server1' ? 'Server 1 — USA Instant' : serverId === 'server2' ? 'Server 2 — Worldwide Standard' : 'Server 3 — Worldwide High-Capacity',
+      serverName: 'Server 1 — All Countries',
       countryCode: countryId || 'US',
-      countryName: countryName || (serverId === 'server1' ? 'United States' : 'Worldwide'),
+      countryName: countryName || 'Worldwide',
       serviceCode,
       serviceName: serviceName || serviceCode,
       providerOrderId: purchaseResult.providerOrderId,
@@ -590,7 +581,7 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
       status: 'WAITING_SMS',
       otpCode: null,
       createdAt: now,
-      expiresAt: now + 15 * 60 * 1000, // Exactly 15 minutes as BenOTP
+      expiresAt: now + 15 * 60 * 1000, // Exactly 15 minutes
       receivedAt: null,
       cancelledAt: null,
       refunded: false,
@@ -667,7 +658,7 @@ app.post('/api/orders/:id/cancel', requireAuth, async (req, res) => {
       });
     }
 
-    // Cancel on BenOTP provider (action=setStatus&status=8) to release line and refund BenOTP account
+    // Cancel on Grizzly SMS to release the line before refunding the customer
     const cancelRes = await numberProvider.cancelOrder(order.serverId, order.providerOrderId);
     // Refund only when the provider confirms the number is released (Grizzly allows cancelling 2 minutes after buying).
     if (!cancelRes.success) {
@@ -948,9 +939,6 @@ app.get('/api/admin/dashboard', requireAdminOrBot, async (req, res) => {
       providerBalance: providerBalanceRes.balance,
       providerBalanceCurrency: providerBalanceRes.currency,
       providerStatus: providerBalanceRes.success ? 'CONNECTED' : 'DISCONNECTED',
-      server1Enabled: settings.server1Enabled,
-      server2Enabled: settings.server2Enabled,
-      server3Enabled: settings.server3Enabled
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -1307,15 +1295,11 @@ app.get('/api/admin/settings', requireAdmin, (req, res) => {
 
 app.put('/api/admin/settings', requireAdmin, (req, res) => {
   const {
-    benotpApiKey,
     grizzlyApiKey,
     grizzlyEnabled,
     usdToNgn,
     markupType,
     markupValue,
-    server1Enabled,
-    server2Enabled,
-    server3Enabled,
     telegramBotToken,
     telegramChatId,
     telegramEnabled,
@@ -1325,7 +1309,6 @@ app.put('/api/admin/settings', requireAdmin, (req, res) => {
   } = req.body;
 
   const updates: any = {};
-  if (benotpApiKey !== undefined) updates.benotpApiKey = String(benotpApiKey).trim();
   if (grizzlyApiKey !== undefined) updates.grizzlyApiKey = String(grizzlyApiKey).trim();
   if (grizzlyEnabled !== undefined) updates.grizzlyEnabled = Boolean(grizzlyEnabled);
   if (usdToNgn !== undefined) {
@@ -1335,9 +1318,6 @@ app.put('/api/admin/settings', requireAdmin, (req, res) => {
   }
   if (markupType !== undefined) updates.markupType = markupType;
   if (markupValue !== undefined) updates.markupValue = Number(markupValue);
-  if (server1Enabled !== undefined) updates.server1Enabled = Boolean(server1Enabled);
-  if (server2Enabled !== undefined) updates.server2Enabled = Boolean(server2Enabled);
-  if (server3Enabled !== undefined) updates.server3Enabled = Boolean(server3Enabled);
   if (telegramBotToken !== undefined) updates.telegramBotToken = String(telegramBotToken).trim();
   if (telegramChatId !== undefined) updates.telegramChatId = String(telegramChatId).trim();
   if (telegramEnabled !== undefined) updates.telegramEnabled = Boolean(telegramEnabled);
@@ -1915,8 +1895,8 @@ app.post('/api/admin/orders/:id/refund', requireAdmin, (req, res) => {
 /** Quick on/off for the number servers (maintenance mode), also usable from the bot. */
 app.post('/api/admin/servers/:id/toggle', requireAdminOrBot, (req, res) => {
   const id = req.params.id;
-  if (!['grizzly', 'server1', 'server2', 'server3'].includes(id)) return res.status(404).json({ error: 'Unknown server.' });
-  const key = `${id}Enabled` as 'grizzlyEnabled' | 'server1Enabled' | 'server2Enabled' | 'server3Enabled';
+  if (id !== 'grizzly') return res.status(404).json({ error: 'Unknown server.' });
+  const key = 'grizzlyEnabled';
   const next = req.body?.enabled === undefined ? !db.getSettings()[key] : !!req.body.enabled;
   db.updateSettings({ [key]: next } as any);
   audit(req, 'SERVER_TOGGLED', { type: 'server', id }, next ? 'Switched on' : 'Switched off');
