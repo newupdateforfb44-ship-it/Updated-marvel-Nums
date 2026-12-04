@@ -38,7 +38,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
   onOrderCompleted
 }) => {
   const [servers, setServers] = useState<ServerOption[]>([]);
-  const [selectedServer, setSelectedServer] = useState<'server1' | 'server2' | 'server3'>('server1');
+  const [selectedServer, setSelectedServer] = useState<'grizzly'>('grizzly');
   const [countries, setCountries] = useState<Country[]>([]);
   const [selectedCountry, setSelectedCountry] = useState<Country | null>(null);
   const [countrySearch, setCountrySearch] = useState('');
@@ -96,7 +96,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
         
         setCountries(enrichedCountries);
         if (enrichedCountries.length > 0) {
-          setSelectedCountry(enrichedCountries[0]);
+          setSelectedCountry(enrichedCountries.find(c => /^(nigeria|united states|usa)$/i.test(c.name)) || enrichedCountries[0]);
         } else {
           setSelectedCountry(null);
         }
@@ -187,7 +187,8 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
         countryId: selectedCountry.id,
         countryName: selectedCountry.name,
         serviceCode: selectedService.code,
-        serviceName: selectedService.name
+        serviceName: selectedService.name,
+        expectedPrice: selectedService.customerPrice
       });
 
       if (res.success && res.order) {
@@ -196,7 +197,15 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
       }
     } catch (err: any) {
       const m: string = err.message || '';
-      if (/insufficient/i.test(m)) askToFund(selectedService.customerPrice);
+      if (/price just changed/i.test(m)) {
+        const np = Number((m.match(/₦([\d,]+)/) || [])[1]?.replace(/,/g, ''));
+        if (np > 0) {
+          setServices(list => list.map(x => (x.code === selectedService.code ? { ...x, customerPrice: np } : x)));
+          setSelectedService({ ...selectedService, customerPrice: np });
+        }
+        void noticeDialog({ title: 'Price updated', message: m, tone: 'primary' });
+      }
+      else if (/insufficient/i.test(m)) askToFund(selectedService.customerPrice);
       else void noticeDialog({ title: 'Could not get a number', message: m || 'We could not get this number right now. You were not charged. Please try another server or country.', tone: 'danger' });
     } finally {
       setPurchasing(false);
@@ -214,12 +223,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
     onOrderCompleted();
   };
 
-  // Get server-specific flag preview
-  const getServerFlag = (serverId: string) => {
-    if (serverId === 'server1') return '🇺🇸';
-    if (serverId === 'server2') return '🌍';
-    return '⚡';
-  };
+  const getServerFlag = () => '🌍';
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
@@ -356,7 +360,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
               >
                 <div className="flex items-start justify-between mb-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-lg">{getServerFlag(server.id)}</span>
+                    <span className="text-lg">{getServerFlag()}</span>
                     <span className="text-xs font-bold text-slate-50">{server.name}</span>
                   </div>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
@@ -386,19 +390,12 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
               <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-700 border border-emerald-500/30 flex items-center justify-center text-xs font-bold font-mono">2</span>
               <h3 className="text-sm font-bold text-slate-50 uppercase tracking-wider">Select Country</h3>
             </div>
-            {selectedServer === 'server1' ? (
-              <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
-                🇺🇸 USA Dedicated
-              </span>
-            ) : (
-              <span className="text-[10px] text-slate-400">
-                {filteredCountries.length} countries
-              </span>
-            )}
+            <span className="text-[10px] text-slate-400">
+              {filteredCountries.length} countries
+            </span>
           </div>
 
-          {selectedServer !== 'server1' && (
-            <div className="relative">
+          <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
               <input
                 type="text"
@@ -407,8 +404,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
                 placeholder="Search country or code (US, GB, NG)..."
                 className="w-full bg-slate-900/80 border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-50 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
-            </div>
-          )}
+          </div>
 
           <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-2 max-h-72 overflow-y-auto space-y-1">
             {loadingCountries ? (

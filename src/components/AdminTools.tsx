@@ -484,7 +484,7 @@ export const AdminBotAccess: React.FC<{ onFeedback: Feedback }> = ({ onFeedback 
     ['Customers', 'GET /api/admin/users?search=john'],
     ['Waiting deposits', 'GET /api/admin/funding-requests'],
     ['Approve / reject deposit', 'POST /api/admin/funding-requests/{id}/approve  or  /reject'],
-    ['Server on/off', 'POST /api/admin/servers/server1/toggle'],
+    ['Server on/off', 'POST /api/admin/servers/grizzly/toggle'],
     ['Online payments', 'GET /api/admin/gateway-payments'],
     ['Orders as spreadsheet', 'GET /api/admin/reports/export?from=…&to=…']
   ];

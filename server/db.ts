@@ -47,7 +47,7 @@ export interface Order {
   userId: string;
   customerName: string;
   customerEmail: string;
-  serverId: 'server1' | 'server2' | 'server3';
+  serverId: 'grizzly';
   serverName: string;
   countryCode: string;
   countryName: string;
@@ -335,14 +335,13 @@ export interface AdminSettings {
   /** Brute-force protection for the admin login */
   adminFailedLogins?: number;
   adminLockedUntil?: number;
-  benotpApiKey: string;
+  grizzlyApiKey?: string;
+  grizzlyEnabled?: boolean;
+  usdToNgn?: number;
   currencySymbol: string;
   currencyRateToNgn: number;
   markupType: 'FIXED' | 'PERCENTAGE';
   markupValue: number;
-  server1Enabled: boolean;
-  server2Enabled: boolean;
-  server3Enabled: boolean;
   telegramBotToken: string;
   telegramChatId: string;
   telegramEnabled: boolean;
@@ -391,14 +390,13 @@ const DB_FILE = path.join(DB_DIR, 'local-dev.json');
 
 const DEFAULT_SETTINGS: AdminSettings = {
   adminPasswordHash: '',
-  benotpApiKey: process.env.BENOTP_API_KEY || '',
+  grizzlyApiKey: process.env.GRIZZLY_API_KEY || '',
+  grizzlyEnabled: true,
+  usdToNgn: 1600,
   currencySymbol: '₦',
   currencyRateToNgn: 1, // multiplier if API prices are already NGN or need conversion
   markupType: 'FIXED',
   markupValue: 50, // default +₦50 markup
-  server1Enabled: true,
-  server2Enabled: true,
-  server3Enabled: true,
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || '',
   telegramChatId: process.env.TELEGRAM_CHAT_ID || '',
   telegramEnabled: false,
@@ -903,9 +901,6 @@ class Database {
 
   // Settings
   public getSettings(): AdminSettings {
-    if (!this.data.adminSettings.benotpApiKey && process.env.BENOTP_API_KEY) {
-      this.data.adminSettings.benotpApiKey = process.env.BENOTP_API_KEY;
-    }
     return this.data.adminSettings;
   }
 
@@ -962,7 +957,7 @@ class Database {
 
   /** Everything needed to restore the site, for the admin "download backup" button. */
   public exportBackup() {
-    const { adminPasswordHash: _a, adminTotpSecret: _t, adminTotpPending: _p, botApiKeyHash: _bk, boost: _bo, market: _mk, benotpApiKey: _b, telegramBotToken: _tg, gateways: _g, ...settings } = this.data.adminSettings as any;
+    const { adminPasswordHash: _a, adminTotpSecret: _t, adminTotpPending: _p, botApiKeyHash: _bk, boost: _bo, market: _mk, grizzlyApiKey: _gz, telegramBotToken: _tg, gateways: _g, ...settings } = this.data.adminSettings as any;
     return {
       exportedAt: Date.now(),
       users: this.data.users,
