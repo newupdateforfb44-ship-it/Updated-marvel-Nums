@@ -91,7 +91,7 @@ const POPULAR_SERVICES_CATALOG = [
   { code: 'other', name: 'Any Other Service', shortCode: 'ot', icon: 'HelpCircle', baseCost: 150 }
 ];
 
-function resolveFlagForCountry(name: string, code: string): string {
+export function resolveFlagForCountry(name: string, code: string): string {
   const cleanName = (name || '').toLowerCase().trim();
   const cleanCode = (code || '').toUpperCase().trim();
 

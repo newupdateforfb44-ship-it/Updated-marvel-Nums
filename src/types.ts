@@ -38,7 +38,7 @@ export interface CustomerDetails {
 }
 
 export interface ServerOption {
-  id: 'server1' | 'server2' | 'server3';
+  id: 'grizzly' | 'server1' | 'server2' | 'server3';
   name: string;
   type: 'USA_ONLY' | 'WORLDWIDE';
   description: string;
@@ -72,7 +72,7 @@ export interface Order {
   userId: string;
   customerName: string;
   customerEmail: string;
-  serverId: 'server1' | 'server2' | 'server3';
+  serverId: 'grizzly' | 'server1' | 'server2' | 'server3';
   serverName: string;
   countryCode: string;
   countryName: string;
@@ -172,6 +172,9 @@ export interface AdminStats {
 
 export interface AdminSettings {
   benotpApiKey: string;
+  grizzlyApiKey?: string;
+  grizzlyEnabled?: boolean;
+  usdToNgn?: number;
   currencySymbol: string;
   currencyRateToNgn: number;
   markupType: 'FIXED' | 'PERCENTAGE';

@@ -246,7 +246,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
   };
 
   // Server Toggles
-  const handleToggleServer = async (serverKey: 'server1Enabled' | 'server2Enabled' | 'server3Enabled', value: boolean) => {
+  const handleToggleServer = async (serverKey: 'grizzlyEnabled', value: boolean) => {
     try {
       const res = await api.admin.updateSettings({ [serverKey]: value });
       setSettings(res.settings);
@@ -465,7 +465,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
             onClick={handleSyncNow}
             disabled={syncingProvider}
             className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold flex items-center gap-1.5 transition-all"
-            title="Sync BenOTP balance and rates"
+            title="Check the number provider balance"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncingProvider ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">Provider Sync</span>
@@ -606,7 +606,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                   <div className="text-2xl font-black font-mono text-emerald-700">
                     ₦{stats.providerBalance.toLocaleString()}
                   </div>
-                  <div className="text-[10px] text-slate-500">Live on BenOTP Carrier</div>
+                  <div className="text-[10px] text-slate-500">Live on Grizzly SMS</div>
                 </div>
 
                 <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
@@ -897,74 +897,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
               </div>
 
               <div className="space-y-4">
-                {/* Server 1 */}
                 <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-slate-50">Server 1 — USA Instant</span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">USA Only (187)</span>
+                      <span className="text-sm font-bold text-slate-50">Server 1 — All Countries</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">Grizzly SMS</span>
                     </div>
-                    <p className="text-xs text-slate-400">Fast dedicated line for United States numbers via handler_api.php</p>
+                    <p className="text-xs text-slate-400">Every country and service, with live stock and live prices. Turn off for maintenance; customers will see numbers as unavailable.</p>
                   </div>
-                  <button
-                    onClick={() => handleToggleServer('server1Enabled', !settings.server1Enabled)}
-                    className="flex items-center gap-2"
-                  >
-                    {settings.server1Enabled ? (
+                  <button onClick={() => handleToggleServer('grizzlyEnabled', settings.grizzlyEnabled === false)} className="flex items-center gap-2">
+                    {settings.grizzlyEnabled !== false ? (
                       <ToggleRight className="w-10 h-10 text-emerald-700" />
                     ) : (
                       <ToggleLeft className="w-10 h-10 text-slate-600" />
                     )}
-                    <span className={`text-xs font-bold ${settings.server1Enabled ? 'text-emerald-700' : 'text-slate-500'}`}>
-                      {settings.server1Enabled ? 'Enabled' : 'Disabled'}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Server 2 */}
-                <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-slate-50">Server 2 — Worldwide Standard</span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">All Countries</span>
-                    </div>
-                    <p className="text-xs text-slate-400">Global line availability across 150+ countries via all_server_2.php</p>
-                  </div>
-                  <button
-                    onClick={() => handleToggleServer('server2Enabled', !settings.server2Enabled)}
-                    className="flex items-center gap-2"
-                  >
-                    {settings.server2Enabled ? (
-                      <ToggleRight className="w-10 h-10 text-emerald-700" />
-                    ) : (
-                      <ToggleLeft className="w-10 h-10 text-slate-600" />
-                    )}
-                    <span className={`text-xs font-bold ${settings.server2Enabled ? 'text-emerald-700' : 'text-slate-500'}`}>
-                      {settings.server2Enabled ? 'Enabled' : 'Disabled'}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Server 3 */}
-                <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-slate-50">Server 3 — Worldwide High-Capacity</span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">All Countries (handler.php)</span>
-                    </div>
-                    <p className="text-xs text-slate-400">High-capacity global carrier route with automated service code normalization</p>
-                  </div>
-                  <button
-                    onClick={() => handleToggleServer('server3Enabled', !settings.server3Enabled)}
-                    className="flex items-center gap-2"
-                  >
-                    {settings.server3Enabled ? (
-                      <ToggleRight className="w-10 h-10 text-emerald-700" />
-                    ) : (
-                      <ToggleLeft className="w-10 h-10 text-slate-600" />
-                    )}
-                    <span className={`text-xs font-bold ${settings.server3Enabled ? 'text-emerald-700' : 'text-slate-500'}`}>
-                      {settings.server3Enabled ? 'Enabled' : 'Disabled'}
+                    <span className={`text-xs font-bold ${settings.grizzlyEnabled !== false ? 'text-emerald-700' : 'text-slate-500'}`}>
+                      {settings.grizzlyEnabled !== false ? 'Enabled' : 'Disabled'}
                     </span>
                   </button>
                 </div>
@@ -972,29 +920,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
             </div>
           )}
 
-          {/* TAB: BENOTP & DIAGNOSTICS */}
+          {/* TAB: NUMBER PROVIDER & DIAGNOSTICS */}
           {adminTab === 'diagnostics' && settings && (
             <div className="space-y-6">
               <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
-                <h2 className="text-lg font-extrabold text-slate-50">BenOTP API Credentials & Profit Markup</h2>
+                <h2 className="text-lg font-extrabold text-slate-50">Grizzly SMS Key, Dollar Rate & Profit Markup</h2>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">BenOTP API Key</label>
+                    <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Grizzly SMS API Key</label>
                     <div className="flex gap-2">
                       <input
                         type="text"
-                        defaultValue={settings.benotpApiKey}
-                        id="benotp-api-key-input"
-                        placeholder="Paste your BenOTP API Key here..."
+                        defaultValue={settings.grizzlyApiKey}
+                        id="grizzly-api-key-input"
+                        placeholder="Paste your Grizzly SMS API key here..."
                         className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-50 font-mono focus:outline-none focus:border-emerald-500"
                       />
                       <button
                         type="button"
                         onClick={() => {
-                          const input = document.getElementById('benotp-api-key-input') as HTMLInputElement;
+                          const input = document.getElementById('grizzly-api-key-input') as HTMLInputElement;
                           if (input) {
-                            handleSaveSettings({ benotpApiKey: input.value.trim() });
+                            handleSaveSettings({ grizzlyApiKey: input.value.trim() });
                           }
                         }}
                         className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition-all shadow-md shadow-emerald-500/20"
@@ -1003,14 +951,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                       </button>
                     </div>
                     <div className="flex items-center justify-between text-[10px] text-slate-500">
-                      <span>Stored securely server-side. Used for all BenOTP requests.</span>
+                      <span>Stored securely server-side. Used for all number requests. Never share it.</span>
                       <button
                         type="button"
                         onClick={handleSyncNow}
                         disabled={syncingProvider}
                         className="text-emerald-700 hover:underline font-bold"
                       >
-                        {syncingProvider ? 'Connecting...' : '⚡ Test Key & BenOTP Balance'}
+                        {syncingProvider ? 'Connecting...' : '⚡ Test Key & Grizzly Balance'}
                       </button>
                     </div>
                     {syncResult && (
@@ -1049,6 +997,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
                       </button>
                     </div>
                   </div>
+                </div>
+
+                <div className="space-y-1 max-w-xs">
+                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Dollar Rate (₦ per $1)</label>
+                  <input
+                    type="number"
+                    defaultValue={settings.usdToNgn ?? 1600}
+                    onBlur={e => handleSaveSettings({ usdToNgn: Number(e.target.value) })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-slate-50 font-mono"
+                  />
+                  <span className="text-[10px] text-slate-500">Grizzly prices are in dollars. We convert at this rate, then add your markup.</span>
                 </div>
 
                 <div className="space-y-1 max-w-xs">

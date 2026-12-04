@@ -37,5 +37,5 @@ services:
         sync: false
       - key: CLOUDINARY_API_SECRET
         sync: false
-      - key: BENOTP_API_KEY
+      - key: GRIZZLY_API_KEY
         sync: false

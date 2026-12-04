@@ -1,5 +1,5 @@
 import { db } from './db.js';
-import { benotpService } from './benotpService.js';
+import { numberProvider } from './numbers.js';
 
 let pollerInterval: NodeJS.Timeout | null = null;
 let isPolling = false;
@@ -22,8 +22,8 @@ export function startOtpPoller() {
         if (now >= order.expiresAt) {
           console.log(`[OTP Poller] Order ${order.id} reached 15-minute expiration without cancellation. No refund.`);
 
-          // Release carrier line on BenOTP
-          await benotpService.cancelOrder(order.serverId, order.providerOrderId);
+          // Release the number at the provider
+          await numberProvider.cancelOrder(order.serverId, order.providerOrderId);
 
           db.updateOrder(order.id, {
             status: 'EXPIRED',
@@ -44,7 +44,7 @@ export function startOtpPoller() {
         }
 
         // 2. Poll provider for real-time OTP
-        const res = await benotpService.checkOtpStatus(order.serverId, order.providerOrderId);
+        const res = await numberProvider.checkOtpStatus(order.serverId, order.providerOrderId);
 
         if (res.status === 'RECEIVED' && res.code) {
           console.log(`[OTP Poller] OTP received for order ${order.id}: ${res.code}`);
@@ -55,6 +55,8 @@ export function startOtpPoller() {
             otpCode: res.code,
             receivedAt: now
           });
+
+          numberProvider.finishOrder(order.serverId, order.providerOrderId);
 
           db.addNotification({
             id: 'notif_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),

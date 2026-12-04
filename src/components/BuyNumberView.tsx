@@ -38,7 +38,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
   onOrderCompleted
 }) => {
   const [servers, setServers] = useState<ServerOption[]>([]);
-  const [selectedServer, setSelectedServer] = useState<'server1' | 'server2' | 'server3'>('server1');
+  const [selectedServer, setSelectedServer] = useState<'grizzly' | 'server1' | 'server2' | 'server3'>('grizzly');
   const [countries, setCountries] = useState<Country[]>([]);
   const [selectedCountry, setSelectedCountry] = useState<Country | null>(null);
   const [countrySearch, setCountrySearch] = useState('');
@@ -96,7 +96,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
         
         setCountries(enrichedCountries);
         if (enrichedCountries.length > 0) {
-          setSelectedCountry(enrichedCountries[0]);
+          setSelectedCountry(enrichedCountries.find(c => /^(nigeria|united states|usa)$/i.test(c.name)) || enrichedCountries[0]);
         } else {
           setSelectedCountry(null);
         }
@@ -187,7 +187,8 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
         countryId: selectedCountry.id,
         countryName: selectedCountry.name,
         serviceCode: selectedService.code,
-        serviceName: selectedService.name
+        serviceName: selectedService.name,
+        expectedPrice: selectedService.customerPrice
       });
 
       if (res.success && res.order) {
@@ -196,7 +197,15 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
       }
     } catch (err: any) {
       const m: string = err.message || '';
-      if (/insufficient/i.test(m)) askToFund(selectedService.customerPrice);
+      if (/price just changed/i.test(m)) {
+        const np = Number((m.match(/₦([\d,]+)/) || [])[1]?.replace(/,/g, ''));
+        if (np > 0) {
+          setServices(list => list.map(x => (x.code === selectedService.code ? { ...x, customerPrice: np } : x)));
+          setSelectedService({ ...selectedService, customerPrice: np });
+        }
+        void noticeDialog({ title: 'Price updated', message: m, tone: 'primary' });
+      }
+      else if (/insufficient/i.test(m)) askToFund(selectedService.customerPrice);
       else void noticeDialog({ title: 'Could not get a number', message: m || 'We could not get this number right now. You were not charged. Please try another server or country.', tone: 'danger' });
     } finally {
       setPurchasing(false);
@@ -216,6 +225,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
 
   // Get server-specific flag preview
   const getServerFlag = (serverId: string) => {
+    if (serverId === 'grizzly') return '🌍';
     if (serverId === 'server1') return '🇺🇸';
     if (serverId === 'server2') return '🌍';
     return '⚡';

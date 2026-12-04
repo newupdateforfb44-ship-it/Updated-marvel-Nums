@@ -6,7 +6,8 @@ import fs from 'fs';
 import { db, Product, ProductPurchase, User, Order, FundingRequest, GatewayId, GatewayConfig, GatewayPayment } from './server/db.js';
 import { gateways, GATEWAY_IDS, GATEWAY_LABELS, isConfigured } from './server/gateways.js';
 import crypto from 'crypto';
-import { benotpService } from './server/benotpService.js';
+import { numberProvider } from './server/numbers.js';
+import { grizzlyService } from './server/grizzly.js';
 import { startOtpPoller } from './server/otpPoller.js';
 import { sendTelegramFundingAlert, testTelegramConnection } from './server/telegramService.js';
 import {
@@ -427,7 +428,7 @@ app.post('/api/notifications/read', requireAuth, (req, res) => {
 // Services & Catalog Routes
 // ----------------------------------------------------
 app.get('/api/services/servers', (req, res) => {
-  const allServers = benotpService.getServers();
+  const allServers = numberProvider.getServers();
   // Filter for customer view: only enabled servers
   const available = allServers.filter(s => s.enabled);
   res.json({ servers: available });
@@ -435,8 +436,8 @@ app.get('/api/services/servers', (req, res) => {
 
 app.get('/api/services/countries', async (req, res) => {
   try {
-    const serverId = (req.query.server as 'server1' | 'server2' | 'server3') || 'server1';
-    const countries = await benotpService.getCountries(serverId);
+    const serverId = (req.query.server as any) || 'grizzly';
+    const countries = await numberProvider.getCountries(serverId);
     res.json({ countries });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to load countries' });
@@ -445,9 +446,9 @@ app.get('/api/services/countries', async (req, res) => {
 
 app.get('/api/services/list', async (req, res) => {
   try {
-    const serverId = (req.query.server as 'server1' | 'server2' | 'server3') || 'server1';
+    const serverId = (req.query.server as any) || 'grizzly';
     const countryId = String(req.query.country || (serverId === 'server1' ? '187' : '0'));
-    const services = await benotpService.getServices(serverId, countryId);
+    const services = await numberProvider.getServices(serverId, countryId);
     res.json({ services });
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to load services' });
@@ -456,10 +457,10 @@ app.get('/api/services/list', async (req, res) => {
 
 app.get('/api/services/price', async (req, res) => {
   try {
-    const serverId = (req.query.server as 'server1' | 'server2' | 'server3') || 'server1';
+    const serverId = (req.query.server as any) || 'grizzly';
     const countryId = String(req.query.country || '0');
-    const service = String(req.query.service || 'whatsapp');
-    const priceInfo = await benotpService.getRealtimePrice(serverId, countryId, service);
+    const service = String(req.query.service || 'wa');
+    const priceInfo = await numberProvider.getRealtimePrice(serverId, countryId, service);
     res.json(priceInfo);
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to fetch price' });
@@ -475,7 +476,7 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
     if (user.isRestricted) {
       return res.status(403).json({ error: `Your account is restricted and cannot buy numbers right now.${user.restrictReason ? ' Reason: ' + user.restrictReason : ''} Please contact support.` });
     }
-    const { serverId, countryId, countryName, serviceCode, serviceName } = req.body;
+    const { serverId, countryId, countryName, serviceCode, serviceName, expectedPrice } = req.body;
 
     if (!serverId || !serviceCode) {
       return res.status(400).json({ error: 'Server and service are required.' });
@@ -483,6 +484,12 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
 
     // 1. Verify server is enabled by admin
     const settings = db.getSettings();
+    if (!['grizzly', 'server1', 'server2', 'server3'].includes(serverId)) {
+      return res.status(400).json({ error: 'Please choose a server.' });
+    }
+    if (serverId === 'grizzly' && (settings.grizzlyEnabled === false || !grizzlyService.isConfigured())) {
+      return res.status(400).json({ error: 'Numbers are temporarily unavailable. Please try again later.' });
+    }
     if (serverId === 'server1' && !settings.server1Enabled) {
       return res.status(400).json({ error: 'Server 1 is currently undergoing maintenance. Please select Server 2 or Server 3.' });
     }
@@ -494,13 +501,20 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
     }
 
     // 2. Fetch live price
-    const priceInfo = await benotpService.getRealtimePrice(
+    const priceInfo = await numberProvider.getRealtimePrice(
       serverId,
       countryId || (serverId === 'server1' ? '187' : '0'),
       serviceCode
     );
 
     const customerPrice = priceInfo.customerPrice;
+    if (!priceInfo.available || !(customerPrice > 0)) {
+      return res.status(400).json({ error: 'No numbers are available for this country and service right now. Try another country.' });
+    }
+    // Never charge more than the customer saw on screen.
+    if (expectedPrice !== undefined && Number(expectedPrice) > 0 && customerPrice > Number(expectedPrice)) {
+      return res.status(409).json({ error: `The price just changed to ₦${customerPrice.toLocaleString()}. You were not charged. Please check the new price and try again.`, priceChanged: true, newPrice: customerPrice });
+    }
 
     // 3. Check customer balance, then hold the money right away (so two quick purchases cannot overspend the wallet)
     const holder = db.getUserById(user.id)!;
@@ -518,12 +532,13 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
     };
 
     // 4. Send purchase request to real BenOTP provider
-    let purchaseResult: Awaited<ReturnType<typeof benotpService.purchaseNumber>>;
+    let purchaseResult: Awaited<ReturnType<typeof numberProvider.purchaseNumber>>;
     try {
-      purchaseResult = await benotpService.purchaseNumber(
+      purchaseResult = await numberProvider.purchaseNumber(
         serverId,
         countryId || (serverId === 'server1' ? '187' : '0'),
-        serviceCode
+        serviceCode,
+        priceInfo.providerPrice
       );
     } catch (e) {
       releaseHold();
@@ -563,7 +578,7 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
       customerName: user.name,
       customerEmail: user.email,
       serverId,
-      serverName: serverId === 'server1' ? 'Server 1 — USA Instant' : serverId === 'server2' ? 'Server 2 — Worldwide Standard' : 'Server 3 — Worldwide High-Capacity',
+      serverName: serverId === 'grizzly' ? 'Server 1 — All Countries' : serverId === 'server1' ? 'Server 1 — USA Instant' : serverId === 'server2' ? 'Server 2 — Worldwide Standard' : 'Server 3 — Worldwide High-Capacity',
       countryCode: countryId || 'US',
       countryName: countryName || (serverId === 'server1' ? 'United States' : 'Worldwide'),
       serviceCode,
@@ -653,7 +668,11 @@ app.post('/api/orders/:id/cancel', requireAuth, async (req, res) => {
     }
 
     // Cancel on BenOTP provider (action=setStatus&status=8) to release line and refund BenOTP account
-    const cancelRes = await benotpService.cancelOrder(order.serverId, order.providerOrderId);
+    const cancelRes = await numberProvider.cancelOrder(order.serverId, order.providerOrderId);
+    // Refund only when the provider confirms the number is released (Grizzly allows cancelling 2 minutes after buying).
+    if (!cancelRes.success) {
+      return res.status(400).json({ error: cancelRes.message || 'This number cannot be cancelled right now. Please try again in a moment.' });
+    }
 
     // Process idempotent refund
     if (!order.refunded) {
@@ -912,7 +931,7 @@ app.get('/api/admin/dashboard', requireAdminOrBot, async (req, res) => {
     const estimatedMarkupProfit = grossRevenue - providerCosts;
 
     // Provider balance check
-    const providerBalanceRes = await benotpService.getBalance();
+    const providerBalanceRes = await numberProvider.getBalance();
 
     res.json({
       totalCustomers: users.length,
@@ -1289,6 +1308,9 @@ app.get('/api/admin/settings', requireAdmin, (req, res) => {
 app.put('/api/admin/settings', requireAdmin, (req, res) => {
   const {
     benotpApiKey,
+    grizzlyApiKey,
+    grizzlyEnabled,
+    usdToNgn,
     markupType,
     markupValue,
     server1Enabled,
@@ -1304,6 +1326,13 @@ app.put('/api/admin/settings', requireAdmin, (req, res) => {
 
   const updates: any = {};
   if (benotpApiKey !== undefined) updates.benotpApiKey = String(benotpApiKey).trim();
+  if (grizzlyApiKey !== undefined) updates.grizzlyApiKey = String(grizzlyApiKey).trim();
+  if (grizzlyEnabled !== undefined) updates.grizzlyEnabled = Boolean(grizzlyEnabled);
+  if (usdToNgn !== undefined) {
+    const r = Number(usdToNgn);
+    if (!Number.isFinite(r) || r < 1 || r > 100000) return res.status(400).json({ error: 'Enter a dollar rate between 1 and 100,000.' });
+    updates.usdToNgn = r;
+  }
   if (markupType !== undefined) updates.markupType = markupType;
   if (markupValue !== undefined) updates.markupValue = Number(markupValue);
   if (server1Enabled !== undefined) updates.server1Enabled = Boolean(server1Enabled);
@@ -1886,8 +1915,8 @@ app.post('/api/admin/orders/:id/refund', requireAdmin, (req, res) => {
 /** Quick on/off for the number servers (maintenance mode), also usable from the bot. */
 app.post('/api/admin/servers/:id/toggle', requireAdminOrBot, (req, res) => {
   const id = req.params.id;
-  if (!['server1', 'server2', 'server3'].includes(id)) return res.status(404).json({ error: 'Unknown server.' });
-  const key = `${id}Enabled` as 'server1Enabled' | 'server2Enabled' | 'server3Enabled';
+  if (!['grizzly', 'server1', 'server2', 'server3'].includes(id)) return res.status(404).json({ error: 'Unknown server.' });
+  const key = `${id}Enabled` as 'grizzlyEnabled' | 'server1Enabled' | 'server2Enabled' | 'server3Enabled';
   const next = req.body?.enabled === undefined ? !db.getSettings()[key] : !!req.body.enabled;
   db.updateSettings({ [key]: next } as any);
   audit(req, 'SERVER_TOGGLED', { type: 'server', id }, next ? 'Switched on' : 'Switched off');
@@ -1977,28 +2006,30 @@ app.post('/api/admin/settings/test-telegram', requireAdmin, async (req, res) => 
 
 app.get('/api/admin/diagnostics', requireAdmin, async (req, res) => {
   const settings = db.getSettings();
-  const balanceRes = await benotpService.getBalance();
+  const balanceRes = await numberProvider.getBalance();
   const logs = db.getDiagnosticsLogs();
 
   res.json({
-    apiKeyConfigured: Boolean(settings.benotpApiKey),
-    apiKeyMasked: settings.benotpApiKey ? `${settings.benotpApiKey.substring(0, 4)}...${settings.benotpApiKey.slice(-4)}` : 'Not Set',
+    provider: 'Grizzly SMS',
+    apiKeyConfigured: grizzlyService.isConfigured(),
+    apiKeyMasked: (() => { const k = settings.grizzlyApiKey || ''; return k.length >= 16 ? `${k.substring(0, 4)}...${k.slice(-4)}` : k ? 'Saved' : 'Not Set'; })(),
+    balanceUsd: (balanceRes as any).balanceUsd ?? 0,
+    usdToNgn: grizzlyService.rate(),
+    grizzlyEnabled: settings.grizzlyEnabled !== false,
     balance: balanceRes.balance,
     connectionStatus: balanceRes.success ? 'CONNECTED' : 'DISCONNECTED',
     lastSyncTime: settings.lastSyncTime,
     lastSyncStatus: settings.lastSyncStatus,
     lastProviderError: settings.lastProviderError || balanceRes.error || 'None',
     servers: [
-      { id: 'server1', name: 'USA Server 1', url: 'https://benotp.com/stubs/handler_api.php', enabled: settings.server1Enabled },
-      { id: 'server2', name: 'All Countries Server 2', url: 'https://benotp.com/stubs/all_server_2.php', enabled: settings.server2Enabled },
-      { id: 'server3', name: 'All Countries Server 1', url: 'https://benotp.com/stubs/handler.php', enabled: settings.server3Enabled }
+      { id: 'grizzly', name: 'Server 1 — All Countries (Grizzly SMS)', url: 'grizzlysms.com', enabled: settings.grizzlyEnabled !== false }
     ],
     logs
   });
 });
 
 app.post('/api/admin/diagnostics/sync-now', requireAdmin, async (req, res) => {
-  const balanceRes = await benotpService.getBalance();
+  const balanceRes = await numberProvider.getBalance();
   res.json({
     success: balanceRes.success,
     balance: balanceRes.balance,

@@ -47,7 +47,7 @@ export interface Order {
   userId: string;
   customerName: string;
   customerEmail: string;
-  serverId: 'server1' | 'server2' | 'server3';
+  serverId: 'server1' | 'server2' | 'server3' | 'grizzly';
   serverName: string;
   countryCode: string;
   countryName: string;
@@ -336,6 +336,9 @@ export interface AdminSettings {
   adminFailedLogins?: number;
   adminLockedUntil?: number;
   benotpApiKey: string;
+  grizzlyApiKey?: string;
+  grizzlyEnabled?: boolean;
+  usdToNgn?: number;
   currencySymbol: string;
   currencyRateToNgn: number;
   markupType: 'FIXED' | 'PERCENTAGE';
@@ -392,6 +395,9 @@ const DB_FILE = path.join(DB_DIR, 'local-dev.json');
 const DEFAULT_SETTINGS: AdminSettings = {
   adminPasswordHash: '',
   benotpApiKey: process.env.BENOTP_API_KEY || '',
+  grizzlyApiKey: process.env.GRIZZLY_API_KEY || '',
+  grizzlyEnabled: true,
+  usdToNgn: 1600,
   currencySymbol: '₦',
   currencyRateToNgn: 1, // multiplier if API prices are already NGN or need conversion
   markupType: 'FIXED',
@@ -962,7 +968,7 @@ class Database {
 
   /** Everything needed to restore the site, for the admin "download backup" button. */
   public exportBackup() {
-    const { adminPasswordHash: _a, adminTotpSecret: _t, adminTotpPending: _p, botApiKeyHash: _bk, boost: _bo, market: _mk, benotpApiKey: _b, telegramBotToken: _tg, gateways: _g, ...settings } = this.data.adminSettings as any;
+    const { adminPasswordHash: _a, adminTotpSecret: _t, adminTotpPending: _p, botApiKeyHash: _bk, boost: _bo, market: _mk, benotpApiKey: _b, grizzlyApiKey: _gz, telegramBotToken: _tg, gateways: _g, ...settings } = this.data.adminSettings as any;
     return {
       exportedAt: Date.now(),
       users: this.data.users,

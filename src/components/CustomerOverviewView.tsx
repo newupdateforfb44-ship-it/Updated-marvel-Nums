@@ -39,12 +39,12 @@ export const CustomerOverviewView: React.FC<CustomerOverviewViewProps> = ({
   const refundedOrders = orders.filter(o => o.refunded || o.status === 'CANCELLED' || o.status === 'EXPIRED');
 
   const popularServices = [
-    { name: 'WhatsApp', icon: '🟢', route: 'server1', price: 'from ₦180' },
-    { name: 'Telegram', icon: '✈️', route: 'server1', price: 'from ₦150' },
-    { name: 'Google / Gmail', icon: '🔍', route: 'server1', price: 'from ₦220' },
-    { name: 'OpenAI / ChatGPT', icon: '🤖', route: 'server2', price: 'from ₦190' },
-    { name: 'Instagram', icon: '📸', route: 'server1', price: 'from ₦170' },
-    { name: 'TikTok', icon: '🎵', route: 'server2', price: 'from ₦160' }
+    { name: 'WhatsApp', icon: '🟢' },
+    { name: 'Telegram', icon: '✈️' },
+    { name: 'Google / Gmail', icon: '🔍' },
+    { name: 'OpenAI / ChatGPT', icon: '🤖' },
+    { name: 'Instagram', icon: '📸' },
+    { name: 'TikTok', icon: '🎵' }
   ];
 
   return (
@@ -257,7 +257,6 @@ export const CustomerOverviewView: React.FC<CustomerOverviewViewProps> = ({
                 <div className="text-xs font-bold text-slate-50 group-hover:text-emerald-700 transition-colors">
                   {srv.name}
                 </div>
-                <div className="text-[10px] text-emerald-700 font-mono font-medium">{srv.price}</div>
               </div>
             </button>
           ))}
