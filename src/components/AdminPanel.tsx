@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
+  Menu,
   Shield,
   LayoutDashboard,
   Users,
@@ -52,6 +53,7 @@ interface AdminPanelProps {
 }
 
 export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
+  const [menuOpen, setMenuOpen] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -442,11 +444,53 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
   }
 
   // AUTHENTICATED ADMIN DASHBOARD
+  const adminGroups = [
+    { group: 'Overview', items: [
+      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, badge: null },
+      { id: 'reports', label: 'Sales & Profit', icon: BarChart3, badge: null },
+      { id: 'lookup', label: 'Order Lookup', icon: Search, badge: null },
+    ] },
+    { group: 'Money', items: [
+      { id: 'funding', label: 'Funding Requests', icon: Wallet, badge: stats?.pendingFundingCount ? `${stats.pendingFundingCount} New` : null },
+      { id: 'methods', label: 'Payment Methods', icon: Building2, badge: null },
+      { id: 'gateways', label: 'Online Payments', icon: CreditCard, badge: null },
+    ] },
+    { group: 'Sell', items: [
+      { id: 'market', label: 'Marketplace', icon: Store, badge: null },
+      { id: 'boost', label: 'Boosting', icon: Rocket, badge: null },
+      { id: 'pictures', label: 'Working Pictures', icon: ImageIcon, badge: null },
+      { id: 'tools', label: 'Tools', icon: Wrench, badge: null },
+      { id: 'servers', label: 'Number Servers', icon: Power, badge: null },
+    ] },
+    { group: 'People & orders', items: [
+      { id: 'customers', label: 'Customers', icon: Users, badge: null },
+      { id: 'orders', label: 'Number Orders', icon: Clock, badge: null },
+    ] },
+    { group: 'System', items: [
+      { id: 'diagnostics', label: 'Provider & Diagnostics', icon: Activity, badge: null },
+      { id: 'bot', label: 'Telegram Bot Access', icon: Bot, badge: null },
+      { id: 'telegram', label: 'Telegram Alerts', icon: Send, badge: null },
+      { id: 'support', label: 'WhatsApp Desk', icon: Headphones, badge: null },
+      { id: 'activity', label: 'Activity Log', icon: Clock, badge: null },
+      { id: 'security', label: 'Security & Backup', icon: Key, badge: null },
+    ] },
+  ];
+
+  const goTab = (id: string) => { setAdminTab(id as any); setMenuOpen(false); window.scrollTo({ top: 0 }); };
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
       {/* Top Admin Bar */}
       <header className="sticky top-0 z-30 bg-slate-900/95 backdrop-blur border-b border-slate-800 px-4 sm:px-6 h-16 flex items-center justify-between">
         <div className="flex items-center gap-3">
+          <button
+            onClick={() => setMenuOpen(true)}
+            aria-label="Open menu"
+            className="md:hidden relative w-10 h-10 -ml-1 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 flex items-center justify-center"
+          >
+            <Menu className="w-5 h-5" />
+            {!!stats?.pendingFundingCount && <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-slate-800" />}
+          </button>
           <div className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-700">
               <Shield className="w-5 h-5" />
@@ -480,43 +524,48 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
         </div>
       </header>
 
+      {/* Phone menu: opens from the hamburger, closes as soon as a service is picked */}
+      {menuOpen && (
+        <div className="md:hidden fixed inset-0 z-50">
+          <div className="absolute inset-0 bg-slate-50/40 backdrop-blur-[2px] dialog-fade" onClick={() => setMenuOpen(false)} />
+          <div className="absolute left-0 top-0 bottom-0 w-[82%] max-w-xs bg-slate-900 border-r border-slate-800 shadow-2xl flex flex-col" style={{ animation: 'admin-drawer 220ms cubic-bezier(.22,.8,.3,1)' }}>
+            <div className="h-16 px-4 flex items-center justify-between border-b border-slate-800 shrink-0">
+              <span className="text-base font-extrabold text-slate-50">Menu</span>
+              <button onClick={() => setMenuOpen(false)} aria-label="Close menu" className="w-10 h-10 rounded-xl text-slate-400 hover:bg-slate-800 flex items-center justify-center"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 pb-8">
+              {adminGroups.map(g => (
+                <div key={g.group} className="mb-2">
+                  <div className="px-3 pt-3 pb-1 text-[11px] uppercase tracking-wider font-bold text-slate-500">{g.group}</div>
+                  {g.items.map(tab => {
+                    const Icon = tab.icon;
+                    const isActive = adminTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        onClick={() => goTab(tab.id)}
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-3 rounded-xl text-sm font-semibold border ${isActive ? 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30' : 'text-slate-300 border-transparent hover:bg-slate-800/60'}`}
+                      >
+                        <span className="flex items-center gap-3"><Icon className={`w-5 h-5 ${isActive ? 'text-emerald-700' : 'text-slate-400'}`} />{tab.label}</span>
+                        {tab.badge && <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white">{tab.badge}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+          <style>{`@keyframes admin-drawer { from { transform: translateX(-100%); } to { transform: none; } }`}</style>
+        </div>
+      )}
+
       {/* Main Admin Area */}
       <div className="flex-1 flex flex-col md:flex-row">
         
         {/* Sidebar Tabs: grouped on desktop, a swipeable strip on phones */}
-        <aside className="w-full md:w-64 shrink-0 bg-slate-900/60 border-b md:border-b-0 md:border-r border-slate-800 md:sticky md:top-16 md:self-start md:h-[calc(100vh-4rem)] md:overflow-y-auto sticky top-16 z-20 md:z-auto backdrop-blur">
+        <aside className="hidden md:block md:w-64 shrink-0 bg-slate-900/60 md:border-r border-slate-800 md:sticky md:top-16 md:self-start md:h-[calc(100vh-4rem)] md:overflow-y-auto backdrop-blur">
           <nav className="flex md:flex-col gap-1 p-2.5 md:p-3 overflow-x-auto md:overflow-x-visible no-scrollbar">
-            {[
-              { group: 'Overview', items: [
-                { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, badge: null },
-                { id: 'reports', label: 'Sales & Profit', icon: BarChart3, badge: null },
-                { id: 'lookup', label: 'Order Lookup', icon: Search, badge: null },
-              ] },
-              { group: 'Money', items: [
-                { id: 'funding', label: 'Funding Requests', icon: Wallet, badge: stats?.pendingFundingCount ? `${stats.pendingFundingCount} New` : null },
-                { id: 'methods', label: 'Payment Methods', icon: Building2, badge: null },
-                { id: 'gateways', label: 'Online Payments', icon: CreditCard, badge: null },
-              ] },
-              { group: 'Sell', items: [
-                { id: 'market', label: 'Marketplace', icon: Store, badge: null },
-                { id: 'boost', label: 'Boosting', icon: Rocket, badge: null },
-                { id: 'pictures', label: 'Working Pictures', icon: ImageIcon, badge: null },
-                { id: 'tools', label: 'Tools', icon: Wrench, badge: null },
-                { id: 'servers', label: 'Number Servers', icon: Power, badge: null },
-              ] },
-              { group: 'People & orders', items: [
-                { id: 'customers', label: 'Customers', icon: Users, badge: null },
-                { id: 'orders', label: 'Number Orders', icon: Clock, badge: null },
-              ] },
-              { group: 'System', items: [
-                { id: 'diagnostics', label: 'Provider & Diagnostics', icon: Activity, badge: null },
-                { id: 'bot', label: 'Telegram Bot Access', icon: Bot, badge: null },
-                { id: 'telegram', label: 'Telegram Alerts', icon: Send, badge: null },
-                { id: 'support', label: 'WhatsApp Desk', icon: Headphones, badge: null },
-                { id: 'activity', label: 'Activity Log', icon: Clock, badge: null },
-                { id: 'security', label: 'Security & Backup', icon: Key, badge: null },
-              ] },
-            ].map(g => (
+            {adminGroups.map(g => (
               <React.Fragment key={g.group}>
                 <div className="hidden md:block px-3 pt-4 pb-1 text-[10px] uppercase tracking-wider font-bold text-slate-500 first:pt-1">{g.group}</div>
                 {g.items.map(tab => {
@@ -552,7 +601,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
           {/* Feedback banner */}
           {feedback && (
             <div
-              className={`sticky top-32 md:top-20 z-30 p-4 rounded-2xl text-xs flex items-center justify-between toast-in shadow-lg backdrop-blur ${
+              className={`sticky top-20 z-30 p-4 rounded-2xl text-xs flex items-center justify-between toast-in shadow-lg backdrop-blur ${
                 feedback.type === 'success'
                   ? 'bg-emerald-50/95 border border-emerald-500/30 text-emerald-700'
                   : 'bg-rose-50/95 border border-rose-500/30 text-rose-700'
