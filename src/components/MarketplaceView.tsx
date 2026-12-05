@@ -1,28 +1,47 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Store, Search, ChevronLeft, Loader2, History, ShoppingBag, Copy, Check, Wallet, Minus, Plus } from 'lucide-react';
-import { Page, PageHeader, WalletChip, Tabs, Chips, BackButton, EmptyState, FocusCard, SearchBox } from './ui/PageKit';
+import { Page, PageHeader, WalletChip, Tabs, BackButton, EmptyState, FocusCard, SearchBox } from './ui/PageKit';
 import { Select } from './ui/Select';
 import { api } from '../api/client';
 import { MarketCategoryView, MarketItemView, MarketOrderView } from '../types';
 
 interface HomeSource { id: string; label: string; categories: MarketCategoryView[]; error: string }
+/** A product plus the provider it is bought from (hidden from customers). */
+type MergedItem = MarketItemView & { sourceId: string };
+interface MergedCategory { category: string; products: MergedItem[] }
+
+/** Puts every provider's products into one list, grouped by category. */
+const mergeSources = (sources: HomeSource[]): MergedCategory[] => {
+  const byCat = new Map<string, MergedCategory>();
+  for (const src of sources) {
+    for (const c of src.categories) {
+      const key = c.category.trim().toLowerCase();
+      let group = byCat.get(key);
+      if (!group) { group = { category: c.category.trim(), products: [] }; byCat.set(key, group); }
+      for (const p of c.products) group.products.push({ ...p, sourceId: src.id });
+    }
+  }
+  return [...byCat.values()].sort((a, b) => a.category.localeCompare(b.category));
+};
 
 const money = (n: number) => `₦${n.toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 const MAX_QTY = 20;
 
 interface Props { walletBalance: number; onOpenFundWallet: () => void; onBalanceUpdated: (n: number) => void }
 
-/** Marketplace: every provider is one section on this page. Customers never see where an item is sourced from beyond the section name. */
+/** Marketplace: all providers (and our own stock) are merged into one list, arranged category by category. */
 export const MarketplaceView: React.FC<Props> = ({ walletBalance, onOpenFundWallet, onBalanceUpdated }) => {
   const [sources, setSources] = useState<HomeSource[] | null>(null);
-  const [active, setActive] = useState<string>('');
   const [tab, setTab] = useState<'shop' | 'orders'>('shop');
   const [error, setError] = useState('');
 
   const load = useCallback(() => {
-    api.getMarketHome().then(r => { setSources(r.sources); setActive(a => (r.sources.some(s => s.id === a) ? a : r.sources[0]?.id || '')); }).catch(e => { setError(e.message || 'Could not load.'); setSources(s => s || []); });
+    api.getMarketHome().then(r => { setSources(r.sources); }).catch(e => { setError(e.message || 'Could not load.'); setSources(s => s || []); });
   }, []);
   useEffect(() => { load(); }, [load]);
+  const merged = useMemo(() => mergeSources(sources || []), [sources]);
+  const allFailed = !!sources && sources.length > 0 && sources.every(x => x.error) && merged.length === 0;
+  const loadError = allFailed ? (sources!.find(x => x.error)?.error || '') : '';
 
   return (
     <Page>
@@ -33,18 +52,17 @@ export const MarketplaceView: React.FC<Props> = ({ walletBalance, onOpenFundWall
         <EmptyState icon={Store} title="Nothing here yet" text={error || 'Items will appear here very soon. Please check back later.'} />
       ) : (
         <>
-          <Chips value={active} onChange={setActive} items={sources.map(x => ({ id: x.id, label: x.label }))} />
-          {active && <Section key={active} sourceId={active} cats={sources.find(s => s.id === active)?.categories || []} loadError={sources.find(s => s.id === active)?.error || ''} reload={load} walletBalance={walletBalance} onOpenFundWallet={onOpenFundWallet} onBalanceUpdated={onBalanceUpdated} />}
+          <Section cats={merged} loadError={loadError} reload={load} walletBalance={walletBalance} onOpenFundWallet={onOpenFundWallet} onBalanceUpdated={onBalanceUpdated} />
         </>
       )}
     </Page>
   );
 };
 
-const Section: React.FC<{ sourceId: string; cats: MarketCategoryView[]; loadError: string; reload: () => void } & Props> = ({ sourceId, cats, loadError: error, reload, walletBalance, onOpenFundWallet, onBalanceUpdated }) => {
+const Section: React.FC<{ cats: MergedCategory[]; loadError: string; reload: () => void } & Props> = ({ cats, loadError: error, reload, walletBalance, onOpenFundWallet, onBalanceUpdated }) => {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
-  const [pick, setPick] = useState<MarketItemView | null>(null);
+  const [pick, setPick] = useState<MergedItem | null>(null);
   const [bought, setBought] = useState<MarketOrderView | null>(null);
 
   const shown = useMemo(() => {
@@ -53,7 +71,7 @@ const Section: React.FC<{ sourceId: string; cats: MarketCategoryView[]; loadErro
   }, [cats, q, cat]);
 
   if (bought) return <Receipt order={bought} onDone={() => { setBought(null); setPick(null); reload(); }} />;
-  if (pick) return <Buy item={pick} sourceId={sourceId} walletBalance={walletBalance} onOpenFundWallet={onOpenFundWallet} onBalanceUpdated={onBalanceUpdated} onBack={() => setPick(null)} onBought={setBought} />;
+  if (pick) return <Buy item={pick} walletBalance={walletBalance} onOpenFundWallet={onOpenFundWallet} onBalanceUpdated={onBalanceUpdated} onBack={() => setPick(null)} onBought={setBought} />;
 
   return (
     <div className="space-y-4">
@@ -66,7 +84,7 @@ const Section: React.FC<{ sourceId: string; cats: MarketCategoryView[]; loadErro
           <h3 className="text-[11px] uppercase tracking-wider font-bold text-slate-500">{c.category}</h3>
           <div className="grid sm:grid-cols-2 gap-2.5">
             {c.products.map(p => (
-              <button key={p.id} disabled={!p.inStock} onClick={() => setPick(p)} className="text-left p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-emerald-500/50 disabled:opacity-50 disabled:hover:border-slate-800 transition-colors">
+              <button key={p.sourceId + ':' + p.id} disabled={!p.inStock} onClick={() => setPick(p)} className="text-left p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-emerald-500/50 disabled:opacity-50 disabled:hover:border-slate-800 transition-colors">
                 <div className="text-sm font-bold text-slate-50 leading-snug">{p.name}</div>
                 {p.description && <div className="text-[11px] text-slate-400 mt-1 line-clamp-2">{p.description}</div>}
                 <div className="flex items-center justify-between mt-3">
@@ -82,7 +100,7 @@ const Section: React.FC<{ sourceId: string; cats: MarketCategoryView[]; loadErro
   );
 };
 
-const Buy: React.FC<{ item: MarketItemView; sourceId: string; onBack: () => void; onBought: (o: MarketOrderView) => void } & Props> = ({ item, sourceId, walletBalance, onOpenFundWallet, onBalanceUpdated, onBack, onBought }) => {
+const Buy: React.FC<{ item: MergedItem; onBack: () => void; onBought: (o: MarketOrderView) => void } & Props> = ({ item, walletBalance, onOpenFundWallet, onBalanceUpdated, onBack, onBought }) => {
   const [qty, setQty] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -92,7 +110,7 @@ const Buy: React.FC<{ item: MarketItemView; sourceId: string; onBack: () => void
 
   const submit = async () => {
     setBusy(true); setError('');
-    try { const r = await api.buyMarketProduct({ sourceId, productId: item.id, quantity: qty }); onBalanceUpdated(r.newBalance); onBought(r.order); }
+    try { const r = await api.buyMarketProduct({ sourceId: item.sourceId, productId: item.id, quantity: qty }); onBalanceUpdated(r.newBalance); onBought(r.order); }
     catch (e: any) { setError(e.message || 'Could not complete the purchase.'); setBusy(false); }
   };
 

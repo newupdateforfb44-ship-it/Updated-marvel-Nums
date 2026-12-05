@@ -13,11 +13,15 @@ interface FloatingMenuProps {
  * One round button that fans its tools out as round buttons in two arcs (a circle shape),
  * instead of opening a box.
  *
- * To change what appears, edit the `items` list. The first 3 go on the inner arc, the rest on the outer arc.
- * To change the spread, edit INNER / OUTER below (r = distance from the button, angles go from straight up (0) to straight left (90)).
+ * To change what appears, edit the `items` list. They fill the arcs in RINGS below, closest arc first.
+ * Spacing is worked out so no round button or name ever covers another one
+ * (r = distance from the button, angles go from straight up (0) to straight left (90)).
  */
-const INNER = { r: 92, angles: [15, 45, 75] };
-const OUTER = { r: 170, angles: [11, 34, 57, 79] };
+const RINGS = [
+  { r: 95, angles: [10, 80] },
+  { r: 175, angles: [10, 50] },
+  { r: 250, angles: [5, 35, 65] }
+];
 const BTN = 48; // size of each round tool button, in px
 
 export const FloatingMenu: React.FC<FloatingMenuProps> = ({ onOpenFundWallet, activeOrdersCount }) => {
@@ -41,11 +45,9 @@ export const FloatingMenu: React.FC<FloatingMenuProps> = ({ onOpenFundWallet, ac
   };
 
   const items: { icon: React.ElementType; title: string; badge?: number; run: () => void }[] = [
-    // inner arc
     { icon: PhoneCall, title: 'Buy number', badge: activeOrdersCount, run: () => navigate('/buy') },
     { icon: Wallet, title: 'Fund wallet', run: onOpenFundWallet },
     { icon: Headphones, title: 'Support', run: openSupport },
-    // outer arc
     { icon: Rocket, title: 'Boosting', run: () => navigate('/boosting') },
     { icon: Store, title: 'Market', run: () => navigate('/marketplace') },
     { icon: ImageIcon, title: 'Pictures', run: () => navigate('/pictures') },
@@ -53,9 +55,15 @@ export const FloatingMenu: React.FC<FloatingMenuProps> = ({ onOpenFundWallet, ac
   ];
 
   const place = (i: number) => {
-    const ring = i < INNER.angles.length ? INNER : OUTER;
-    const a = ring.angles[i < INNER.angles.length ? i : i - INNER.angles.length] * Math.PI / 180;
-    return { x: -ring.r * Math.sin(a), y: -ring.r * Math.cos(a) };
+    let n = i;
+    for (const ring of RINGS) {
+      if (n < ring.angles.length) {
+        const a = ring.angles[n] * Math.PI / 180;
+        return { x: -ring.r * Math.sin(a), y: -ring.r * Math.cos(a) };
+      }
+      n -= ring.angles.length;
+    }
+    return { x: 0, y: 0 };
   };
 
   return (
