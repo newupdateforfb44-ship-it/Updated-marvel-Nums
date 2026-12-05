@@ -1,6 +1,6 @@
 /* Marvel Nums service worker: makes the installed app open instantly and show a friendly page offline.
    It never caches /api requests, so balances, orders and OTP codes are always live. */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL = `mn-shell-${VERSION}`;
 const ASSETS = `mn-assets-${VERSION}`;
 
