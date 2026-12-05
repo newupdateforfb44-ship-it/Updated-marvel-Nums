@@ -311,6 +311,9 @@ export const api = {
     return request<{ success: boolean; newBalance: number; purchase: ShopPurchase }>(`/products/${id}/buy`, { method: 'POST' });
   },
 
+  // Brand logos (public list)
+  async getBrandLogos() { return request<{ logos: { id: string; keyword: string; url: string }[] }>('/brand-logos'); },
+
   // Support
   async getSupportSettings() {
     return request<{
@@ -361,6 +364,8 @@ export const api = {
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     },
 
+    async saveBrandLogo(keyword: string, image: string) { return request<{ success: boolean; logos: { id: string; keyword: string; url: string }[] }>('/admin/brand-logos', { method: 'POST', body: JSON.stringify({ keyword, image }) }); },
+    async deleteBrandLogo(id: string) { return request<{ success: boolean; logos: { id: string; keyword: string; url: string }[] }>(`/admin/brand-logos/${id}`, { method: 'DELETE' }); },
     async getMarketSourcesAdmin() { return request<{ sources: AdminMarketSource[] }>('/admin/market/sources'); },
     async saveMarketSettings(source: string, data: Record<string, unknown>) { return request<{ success: boolean }>(`/admin/market/${source}/settings`, { method: 'PUT', body: JSON.stringify(data) }); },
     async testMarketSource(source: string) { return request<{ ok: boolean; error?: string; status?: number; balance?: string | number | null; currency?: string; products?: number; sample?: string; rawBalance?: string }>(`/admin/market/${source}/test`, { method: 'POST' }); },
