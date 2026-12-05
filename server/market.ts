@@ -1,5 +1,6 @@
 import type { Express, Request, Response, NextFunction } from 'express';
 import { db, MarketOrder, MarketSourceConfig, MarketProduct, User } from './db.js';
+import { registerLogoRoutes } from './logos.js';
 
 /**
  * Marketplace: accounts and logs sold from several sources on one page.
@@ -224,6 +225,7 @@ function customerMessage(e: MarketError): string {
 
 export function registerMarketRoutes(app: Express, deps: Deps) {
   const { requireAuth, requireAdmin, requireAdminOrBot, audit } = deps;
+  registerLogoRoutes(app, { requireAdmin, audit });
 
   const available = (id: string) => meta(id) && sourceConfig(id).enabled && isConfigured(id);
 
