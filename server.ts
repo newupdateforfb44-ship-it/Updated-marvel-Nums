@@ -2040,6 +2040,9 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
 // ----------------------------------------------------
 // Vite Dev & Production Static Serving
 // ----------------------------------------------------
+// Render sets RENDER=true by itself, so a live Render site is never mistaken for a development machine.
+const IS_PROD = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+
 async function start() {
   await db.init();
 
@@ -2048,7 +2051,7 @@ async function start() {
     legacyDataAvailable().then(n => { if (n > 0) return runLegacyImport(); }).catch(e => console.error('[import] Old customers could not be imported yet:', e?.message || e));
   }
 
-  if (process.env.NODE_ENV === 'production' && !process.env.ADMIN_PASSWORD && !db.getSettings().adminPasswordHash) {
+  if (IS_PROD && !process.env.ADMIN_PASSWORD && !db.getSettings().adminPasswordHash) {
     console.warn('[security] ADMIN_PASSWORD is not set, so the admin panel is locked.');
   }
 
@@ -2057,7 +2060,7 @@ async function start() {
   startBoostPoller();
   startMarketPoller();
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
