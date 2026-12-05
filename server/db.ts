@@ -2,6 +2,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import path from 'path';
 import { upstashConfigured, upstashPipeline } from './upstash.js';
+import { mongoConfigured, mongoState, mongoNoteSync, mongoNoteError, mongoSeed, mongoSettingsHash, mongoWrite, mongoReadAll, type MongoOp } from './mongo.js';
 
 export interface User {
   id: string;
@@ -470,6 +471,13 @@ class Database {
   private lastSettings = '';
   public mode: 'upstash' | 'file' = upstashConfigured() ? 'upstash' : 'file';
 
+  // ---- MongoDB live backup (Upstash stays the main database)
+  private mirrored: Record<string, Map<string, string>> | null = null; // what MongoDB holds: record id -> fingerprint
+  private mirroredSettings = '';
+  private mirrorBusy = false;
+  private mirrorAgain = false;
+  private mirrorPromise: Promise<void> | null = null;
+
   /** Must be awaited once before the server starts handling requests. */
   public async init(): Promise<void> {
     if (this.mode === 'upstash') {
@@ -482,6 +490,12 @@ class Database {
       this.data.paymentMethods = [...DEFAULT_PAYMENT_METHODS];
     }
     this.backfillOrderNumbers();
+    if (mongoConfigured()) {
+      if (String(process.env.MONGO_RESTORE || '').toLowerCase() === 'true') await this.restoreFromMongo();
+      this.kickMirror();
+      // If MongoDB was unreachable, try again every minute until it works.
+      setInterval(() => { if (mongoState().lastError) this.kickMirror(); }, 60_000).unref();
+    }
   }
 
   /** Gives every purchase a short order number. Older orders get one too, oldest first. */
@@ -655,6 +669,11 @@ class Database {
   }
 
   private async persist() {
+    await this.persistPrimary();
+    this.kickMirror();
+  }
+
+  private async persistPrimary() {
     if (this.mode === 'file') {
       try {
         if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
@@ -701,6 +720,89 @@ class Database {
       await upstashPipeline(cmds.slice(i, i + 400));
     }
     commit.forEach(fn => fn());
+  }
+
+  // ---------------------------------------------------------------- MongoDB live backup
+  private fingerprint(json: string): string { return crypto.createHash('sha1').update(json).digest('hex'); }
+
+  /** Copies whatever changed since the last copy to MongoDB. Runs in the background and never blocks or breaks a save. */
+  private kickMirror() {
+    if (!mongoConfigured()) return;
+    if (this.mirrorBusy) { this.mirrorAgain = true; return; }
+    this.mirrorBusy = true;
+    this.mirrorPromise = this.mirrorNow()
+      .catch(e => mongoNoteError(e))
+      .finally(() => {
+        this.mirrorBusy = false;
+        if (this.mirrorAgain) { this.mirrorAgain = false; this.kickMirror(); }
+      });
+  }
+
+  private async mirrorNow(): Promise<void> {
+    if (!this.mirrored) {
+      this.mirrored = await mongoSeed(COLLECTIONS);
+      this.mirroredSettings = await mongoSettingsHash();
+    }
+    const ops: MongoOp[] = [];
+    const next: Record<string, Map<string, string>> = {};
+    let total = 0;
+    for (const name of COLLECTIONS) {
+      const prev = this.mirrored[name] || new Map<string, string>();
+      const cur = new Map<string, string>();
+      const upserts: MongoOp['upserts'] = [];
+      for (const rec of (this.data as any)[name] as Array<{ id: string }>) {
+        if (!rec || !rec.id) continue;
+        const json = JSON.stringify(rec);
+        const hash = this.fingerprint(json);
+        cur.set(rec.id, hash);
+        if (prev.get(rec.id) !== hash) upserts.push({ id: rec.id, hash, json });
+      }
+      const deletes: string[] = [];
+      prev.forEach((_h, id) => { if (!cur.has(id)) deletes.push(id); });
+      if (upserts.length || deletes.length) ops.push({ name, upserts, deletes });
+      next[name] = cur; total += cur.size;
+    }
+    const sJson = JSON.stringify(this.data.adminSettings);
+    const sHash = this.fingerprint(sJson);
+    await mongoWrite(ops, sHash !== this.mirroredSettings ? { hash: sHash, json: sJson } : undefined);
+    this.mirrored = next; this.mirroredSettings = sHash;
+    mongoNoteSync(total);
+  }
+
+  /** Admin button: copy everything again and wait until it is done (throws if MongoDB cannot be reached). */
+  public async syncMongoNow(): Promise<void> {
+    if (!mongoConfigured()) throw new Error('MongoDB is not set up.');
+    await this.flush();
+    if (this.mirrorPromise) await this.mirrorPromise.catch(() => {});
+    this.mirrored = null; // forget what we think MongoDB has, then compare for real
+    this.mirrorBusy = true;
+    try { await this.mirrorNow(); } catch (e) { mongoNoteError(e); throw e; } finally { this.mirrorBusy = false; }
+    if (this.mirrorAgain) { this.mirrorAgain = false; this.kickMirror(); }
+  }
+
+  /** One-time recovery: make the main database match the MongoDB copy. Switch on with MONGO_RESTORE=true, then remove it. */
+  private async restoreFromMongo(): Promise<void> {
+    try {
+      const back = await mongoReadAll(COLLECTIONS);
+      const records = COLLECTIONS.reduce((n, c) => n + (back.collections[c]?.length || 0), 0);
+      if (records === 0) { console.warn('[mongo] MONGO_RESTORE is on, but MongoDB has no records. Nothing was restored.'); return; }
+      for (const c of COLLECTIONS) (this.data as any)[c] = back.collections[c] || [];
+      if (back.settings) this.data.adminSettings = { ...DEFAULT_SETTINGS, ...back.settings };
+      console.warn(`[mongo] RESTORED ${records} records from MongoDB into the main database. Remove MONGO_RESTORE from your environment now.`);
+      this.save();
+    } catch (e) {
+      mongoNoteError(e);
+      console.error('[mongo] Restore failed. The site keeps using the main database as it is.');
+    }
+  }
+
+  public databaseStatus() {
+    const m = mongoState();
+    return {
+      main: { type: this.mode, label: this.mode === 'upstash' ? 'Upstash Redis' : 'Local file (testing only)' },
+      records: COLLECTIONS.reduce((n, c) => n + (((this.data as any)[c] as unknown[]) || []).length, 0),
+      mongo: { configured: mongoConfigured(), connected: m.connected, lastSyncAt: m.lastSyncAt, lastError: m.lastError, mirroredRecords: m.mirroredRecords }
+    };
   }
 
   /** Writes any pending changes now. Safe to call repeatedly. */

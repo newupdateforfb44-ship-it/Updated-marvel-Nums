@@ -53,7 +53,14 @@ export async function hashPassword(password: string): Promise<string> {
   return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
 }
 
+/** Passwords made by the old site (bcrypt) still work. */
+export const isLegacyHash = (stored: string) => /^\$2[aby]\$/.test(stored || '');
+
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  if (isLegacyHash(stored)) {
+    try { const mod: any = await import('bcryptjs'); const b = mod.default || mod; return !!(await b.compare(password, stored)); }
+    catch { return false; }
+  }
   if (!stored || !stored.startsWith('scrypt$')) return false;
   const [, saltHex, hashHex] = stored.split('$');
   if (!saltHex || !hashHex) return false;

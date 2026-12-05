@@ -13,13 +13,16 @@ import { sendTelegramFundingAlert, testTelegramConnection } from './server/teleg
 import {
   signToken, verifyToken, hashPassword, verifyPassword, safeEqual,
   newOneTimeToken, hashOneTimeToken, validatePassword, isValidEmail,
-  rateLimit, securityHeaders
+  rateLimit, securityHeaders, isLegacyHash
 } from './server/security.js';
 import { mail, emailConfigured, BRAND } from './server/mailer.js';
 import { uploadReceipt, UploadError, cloudinaryConfigured } from './server/cloudinary.js';
 import { verifyGoogleIdToken } from './server/google.js';
 import { registerBoostRoutes, startBoostPoller } from './server/boost.js';
 import { registerMarketRoutes, startMarketPoller } from './server/market.js';
+import { registerDatabaseRoutes } from './server/databaseRoutes.js';
+import { runLegacyImport, legacyDataAvailable } from './server/legacyImport.js';
+import { mongoConfigured } from './server/mongo.js';
 import { parseRange, buildReport, ordersInRange, ordersCsv, lagosToday } from './server/reports.js';
 
 const app = express();
@@ -278,6 +281,8 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     if (user.isSuspended) {
       return res.status(403).json({ error: `Account suspended. Please contact ${BRAND()} support.` });
     }
+    // A customer from the old site logs in with the old password format once; from now on it is stored in the new, stronger format.
+    if (realOk && isLegacyHash(user.passwordHash)) db.updateUser(user.id, { passwordHash: await hashPassword(pw) });
     // Admin access with a temporary password is not recorded as the customer's own login.
     const fresh = tempOk ? user : recordLogin(user, req);
     return res.json({ token: signToken(user.id, 'user', tempOk ? 60 * 60 * 4 : USER_TOKEN_TTL), user: publicUser(fresh) });
@@ -1786,6 +1791,7 @@ app.post('/api/admin/product-purchases/:id/refund', requireAdmin, (req, res) => 
 
 registerBoostRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
 registerMarketRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
+registerDatabaseRoutes(app, { requireAdmin, audit });
 
 // =====================================================================
 // REPORTS, ORDER LOOKUP, MANUAL REFUNDS, BOT ACCESS
@@ -2036,6 +2042,11 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
 // ----------------------------------------------------
 async function start() {
   await db.init();
+
+  // Old site's customers: the first time MongoDB credentials are present, bring them back automatically (once).
+  if (mongoConfigured() && !(db.getSettings() as any).legacyImport) {
+    legacyDataAvailable().then(n => { if (n > 0) return runLegacyImport(); }).catch(e => console.error('[import] Old customers could not be imported yet:', e?.message || e));
+  }
 
   if (process.env.NODE_ENV === 'production' && !process.env.ADMIN_PASSWORD && !db.getSettings().adminPasswordHash) {
     console.warn('[security] ADMIN_PASSWORD is not set, so the admin panel is locked.');

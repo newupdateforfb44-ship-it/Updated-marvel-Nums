@@ -1,5 +1,11 @@
 import { MarketSourceInfo, MarketCategoryView, MarketOrderView, AdminMarketSource, AdminMarketProviderItem, AdminManualProduct, AdminManualStockItem, AdminMarketOrder, BoostServerInfo, BoostCategory, BoostOrderView, AdminBoostServer, AdminBoostService, AdminBoostOrder, ShopCategory, ShopProduct, ShopPurchase, AdminProduct, AdminProductPurchase, AdminReport, OrderLookup, User, CustomerDetails, AuditEntry, AdminGateway, AdminGatewayPayment, ServerOption, Country, ServiceItem, Order, Transaction, FundingRequest, PaymentMethod, UserNotification, AdminStats, AdminSettings, DiagnosticsLog } from '../types';
 
+export interface DatabaseStatus {
+  main: { type: 'upstash' | 'file'; label: string };
+  records: number;
+  mongo: { configured: boolean; connected: boolean; lastSyncAt: number | null; lastError: string; mirroredRecords: number };
+}
+
 const API_BASE = '/api';
 
 function getAuthToken(): string | null {
@@ -366,6 +372,10 @@ export const api = {
 
     async saveBrandLogo(keyword: string, image: string) { return request<{ success: boolean; logos: { id: string; keyword: string; url: string }[] }>('/admin/brand-logos', { method: 'POST', body: JSON.stringify({ keyword, image }) }); },
     async deleteBrandLogo(id: string) { return request<{ success: boolean; logos: { id: string; keyword: string; url: string }[] }>(`/admin/brand-logos/${id}`, { method: 'DELETE' }); },
+    async getDatabaseStatus() { return request<DatabaseStatus>('/admin/database'); },
+    async getLegacyStatus() { return request<{ configured: boolean; waiting: number; last: { users: number; usersSkipped: number; transactions: number; purchases: number; at: number } | null }>('/admin/database/legacy'); },
+    async importLegacy() { return request<{ success: boolean; result: { users: number; usersSkipped: number; transactions: number; purchases: number; at: number } }>('/admin/database/import-legacy', { method: 'POST' }); },
+    async syncDatabase() { return request<DatabaseStatus & { success: boolean }>('/admin/database/sync', { method: 'POST' }); },
     async getMarketSourcesAdmin() { return request<{ sources: AdminMarketSource[] }>('/admin/market/sources'); },
     async saveMarketSettings(source: string, data: Record<string, unknown>) { return request<{ success: boolean }>(`/admin/market/${source}/settings`, { method: 'PUT', body: JSON.stringify(data) }); },
     async testMarketSource(source: string) { return request<{ ok: boolean; error?: string; status?: number; balance?: string | number | null; currency?: string; products?: number; sample?: string; rawBalance?: string }>(`/admin/market/${source}/test`, { method: 'POST' }); },
