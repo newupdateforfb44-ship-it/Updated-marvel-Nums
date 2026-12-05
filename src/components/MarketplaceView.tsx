@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Store, Search, ChevronLeft, Loader2, History, ShoppingBag, Copy, Check, Wallet, Minus, Plus } from 'lucide-react';
+import { Store, Search, ChevronLeft, Loader2, Globe, ShoppingCart, History, ShoppingBag, Copy, Check, Wallet, Minus, Plus } from 'lucide-react';
 import { Page, PageHeader, WalletChip, Tabs, BackButton, EmptyState, FocusCard, SearchBox } from './ui/PageKit';
 import { Select } from './ui/Select';
 import { api } from '../api/client';
+import { BrandLogo } from '../brandLogos';
 import { MarketCategoryView, MarketItemView, MarketOrderView } from '../types';
 
 interface HomeSource { id: string; label: string; categories: MarketCategoryView[]; error: string }
@@ -80,18 +81,37 @@ const Section: React.FC<{ cats: MergedCategory[]; loadError: string; reload: () 
         <div className="sm:w-56"><Select value={cat} onChange={setCat} title="Category" options={[{ value: '', label: 'All categories' }, ...cats.map(c => ({ value: c.category, label: c.category }))]} /></div>
       </div>
       {error ? <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 text-sm text-slate-400">{error}</div> : shown.length === 0 ? <EmptyState icon={Search} title="No items found" text="Try a different search or category." /> : shown.map(c => (
-        <div key={c.category} className="space-y-2">
-          <h3 className="text-[11px] uppercase tracking-wider font-bold text-slate-500">{c.category}</h3>
-          <div className="grid sm:grid-cols-2 gap-2.5">
+        <div key={c.category} className="space-y-3">
+          <div className="flex items-center gap-3">
+            <span className="w-11 h-11 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0"><Globe className="w-5 h-5 text-emerald-700" /></span>
+            <div className="min-w-0">
+              <h3 className="text-base font-extrabold uppercase tracking-wide text-emerald-700 leading-tight truncate">{c.category}</h3>
+              <div className="text-xs text-slate-400">{c.products.length} {c.products.length === 1 ? 'listing' : 'listings'}</div>
+            </div>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
             {c.products.map(p => (
-              <button key={p.sourceId + ':' + p.id} disabled={!p.inStock} onClick={() => setPick(p)} className="text-left p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-emerald-500/50 disabled:opacity-50 disabled:hover:border-slate-800 transition-colors">
-                <div className="text-sm font-bold text-slate-50 leading-snug">{p.name}</div>
-                {p.description && <div className="text-[11px] text-slate-400 mt-1 line-clamp-2">{p.description}</div>}
-                <div className="flex items-center justify-between mt-3">
-                  <span className="text-sm font-black font-mono text-emerald-700">{money(p.price)}</span>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${p.inStock ? 'bg-emerald-500/15 text-emerald-700' : 'bg-slate-800 text-slate-400'}`}>{p.inStock ? (p.stock !== null ? `${p.stock.toLocaleString()} in stock` : 'In stock') : 'Sold out'}</span>
+              <div key={p.sourceId + ':' + p.id} className={`rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden flex flex-col ${p.inStock ? '' : 'opacity-60'}`}>
+                <div className="p-4 flex-1">
+                  <div className="flex items-start gap-3">
+                    <BrandLogo name={p.name} category={c.category} size={56} />
+                    <div className="min-w-0 pt-0.5">
+                      <div className="text-[11px] uppercase tracking-wide text-slate-400 truncate">{c.category}</div>
+                      <div className="text-base font-extrabold text-slate-50 leading-snug">{p.name}</div>
+                    </div>
+                  </div>
+                  {p.description && <div className="text-sm text-slate-400 mt-3 line-clamp-2">{p.description}</div>}
                 </div>
-              </button>
+                <div className="border-t border-slate-800 px-4 py-3 flex items-center justify-between gap-2">
+                  <span className="text-lg font-black font-mono text-emerald-700">{money(p.price)}</span>
+                  <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${p.inStock ? 'bg-emerald-500/15 text-emerald-700' : 'bg-slate-800 text-slate-400'}`}>{p.inStock ? (p.stock !== null ? `${p.stock.toLocaleString()} in stock` : 'In stock') : 'Sold out'}</span>
+                </div>
+                <div className="px-4 pb-4">
+                  <button disabled={!p.inStock} onClick={() => setPick(p)} className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-[.99] text-white text-sm font-bold disabled:bg-slate-800 disabled:text-slate-500 inline-flex items-center justify-center gap-2 transition-colors">
+                    <ShoppingCart className="w-4 h-4" /> {p.inStock ? 'Buy now' : 'Sold out'}
+                  </button>
+                </div>
+              </div>
             ))}
           </div>
         </div>
@@ -118,10 +138,13 @@ const Buy: React.FC<{ item: MergedItem; onBack: () => void; onBought: (o: Market
     <div className="max-w-lg mx-auto space-y-4 page-enter">
       <BackButton onClick={onBack} />
       <div className="p-5 sm:p-6 rounded-3xl bg-slate-900 border border-slate-800 shadow-xl space-y-4">
-        <div>
-          <div className="text-[10px] uppercase tracking-wider font-bold text-slate-500">{item.category}</div>
-          <h2 className="text-base font-extrabold text-slate-50 leading-snug">{item.name}</h2>
-          {item.description && <p className="text-xs text-slate-400 mt-1 whitespace-pre-wrap">{item.description}</p>}
+        <div className="flex items-start gap-3">
+          <BrandLogo name={item.name} category={item.category} size={64} />
+          <div className="min-w-0">
+            <div className="text-[10px] uppercase tracking-wider font-bold text-slate-500">{item.category}</div>
+            <h2 className="text-base font-extrabold text-slate-50 leading-snug">{item.name}</h2>
+            {item.description && <p className="text-xs text-slate-400 mt-1 whitespace-pre-wrap">{item.description}</p>}
+          </div>
         </div>
         <div className="flex items-center justify-between">
           <span className="text-xs text-slate-400">Price each</span><span className="text-sm font-black font-mono text-slate-50">{money(item.price)}</span>
@@ -184,6 +207,7 @@ const Orders: React.FC = () => {
       {list.length === 0 ? <EmptyState icon={History} title="No orders yet" text="Your marketplace purchases will show here." /> : list.map(o => (
         <div key={o.id} className="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden">
           <button onClick={() => setOpen(open === o.id ? '' : o.id)} className="w-full text-left p-4 flex items-center gap-3">
+            <BrandLogo name={o.productName} category={o.category} size={44} />
             <div className="flex-1 min-w-0">
               <div className="text-sm font-bold text-slate-50 truncate">{o.quantity} × {o.productName}</div>
               <div className="text-[11px] text-slate-500 font-mono">{o.orderNo} • {new Date(o.createdAt).toLocaleString()}</div>

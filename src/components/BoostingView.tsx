@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { BrandLogo } from '../brandLogos';
 import { Rocket, Search, History, PlusCircle, Wallet, ChevronLeft, RefreshCw, Loader2, Check, Lock, Link2 } from 'lucide-react';
 import { Page, PageHeader, WalletChip, Tabs, BackButton } from './ui/PageKit';
 import { confirmDialog, promptDialog } from './ui/Dialogs';
@@ -162,7 +163,9 @@ const NewOrder: React.FC<{ server: BoostServerInfo; walletBalance: number; onOpe
         <div className="max-h-96 overflow-y-auto -mx-1 px-1 space-y-1.5">
           {visible.length === 0 && <p className="text-xs text-slate-500 py-6 text-center">No services match.</p>}
           {visible.map(s => (
-            <button key={s.id} onClick={() => { setService(s); setMsg(''); }} className={`w-full text-left px-3.5 py-3 rounded-xl border transition-colors ${service?.id === s.id ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-800 hover:border-slate-700 bg-slate-950'}`}>
+            <button key={s.id} onClick={() => { setService(s); setMsg(''); }} className={`w-full text-left px-3.5 py-3 rounded-xl border transition-colors flex items-start gap-3 ${service?.id === s.id ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-800 hover:border-slate-700 bg-slate-950'}`}>
+              <BrandLogo name={s.name} category={s.category} size={40} />
+              <div className="min-w-0 flex-1">
               {query && <div className="text-[10px] text-slate-500 mb-0.5">{s.category}</div>}
               <div className="text-sm font-semibold text-slate-50 leading-snug">{s.name}</div>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
@@ -170,6 +173,7 @@ const NewOrder: React.FC<{ server: BoostServerInfo; walletBalance: number; onOpe
                 <span>Min {s.min.toLocaleString()} • Max {s.max.toLocaleString()}</span>
                 {s.refill && <span className="text-sky-700 font-bold">Refill</span>}
                 {s.cancel && <span className="text-slate-300 font-bold">Can cancel</span>}
+              </div>
               </div>
             </button>
           ))}

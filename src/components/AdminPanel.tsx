@@ -46,6 +46,7 @@ import { useModalBehavior } from './ui/PageKit';
 import { confirmDialog, promptDialog } from './ui/Dialogs';
 import { Select } from './ui/Select';
 import { AdminMarket } from './AdminMarket';
+import { AdminLogos } from './AdminLogos';
 import { AdminStats, AdminSettings, FundingRequest, Order, User, PaymentMethod, DiagnosticsLog } from '../types';
 
 interface AdminPanelProps {
@@ -63,7 +64,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
 
   // Active Admin Tab
   const [adminTab, setAdminTab] = useState<
-    'dashboard' | 'reports' | 'lookup' | 'bot' | 'pictures' | 'tools' | 'boost' | 'market' | 'funding' | 'customers' | 'orders' | 'methods' | 'servers' | 'diagnostics' | 'telegram' | 'support' | 'gateways' | 'activity' | 'security'
+    'dashboard' | 'reports' | 'lookup' | 'bot' | 'pictures' | 'tools' | 'boost' | 'market' | 'logos' | 'funding' | 'customers' | 'orders' | 'methods' | 'servers' | 'diagnostics' | 'telegram' | 'support' | 'gateways' | 'activity' | 'security'
   >('dashboard');
 
   // State
@@ -457,6 +458,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
     ] },
     { group: 'Sell', items: [
       { id: 'market', label: 'Marketplace', icon: Store, badge: null },
+      { id: 'logos', label: 'Brand Logos', icon: ImageIcon, badge: null },
       { id: 'boost', label: 'Boosting', icon: Rocket, badge: null },
       { id: 'pictures', label: 'Working Pictures', icon: ImageIcon, badge: null },
       { id: 'tools', label: 'Tools', icon: Wrench, badge: null },
@@ -1258,6 +1260,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
 
           {adminTab === 'boost' && <AdminBoost onFeedback={setFeedback} />}
           {adminTab === 'market' && <AdminMarket onFeedback={setFeedback} />}
+          {adminTab === 'logos' && <AdminLogos onFeedback={setFeedback} />}
 
           {adminTab === 'pictures' && <AdminProducts category="picture" onFeedback={setFeedback} />}
 
