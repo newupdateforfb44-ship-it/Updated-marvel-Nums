@@ -27,6 +27,7 @@ import { registerSmsCoolRoutes, startSmsCoolPoller } from './server/smscool.js';
 import { registerVtuRoutes } from './server/vtu.js';
 import { registerTickWebsiteRoutes } from './server/tickWebsites.js';
 import { runLegacyImport, legacyDataAvailable } from './server/legacyImport.js';
+import { runLegacyCatalogImport, legacyCatalogAvailable } from './server/legacyCatalog.js';
 import { mongoConfigured } from './server/mongo.js';
 import { parseRange, buildReport, ordersInRange, ordersCsv, lagosToday } from './server/reports.js';
 
@@ -2059,6 +2060,11 @@ async function start() {
   // Old site's customers: the first time MongoDB credentials are present, bring them back automatically (once).
   if (mongoConfigured() && !(db.getSettings() as any).legacyImport) {
     legacyDataAvailable().then(n => { if (n > 0) return runLegacyImport(); }).catch(e => console.error('[import] Old customers could not be imported yet:', e?.message || e));
+  }
+
+  // Old site's products (logs, tools, working pictures): bring them over once, then use the button in Admin -> Database.
+  if (mongoConfigured() && !(db.getSettings() as any).legacyCatalog) {
+    legacyCatalogAvailable().then(n => { if (n > 0) return runLegacyCatalogImport(); }).catch(e => console.error('[import] Old products could not be imported yet:', e?.message || e));
   }
 
   if (IS_PROD && !process.env.ADMIN_PASSWORD && !db.getSettings().adminPasswordHash) {
