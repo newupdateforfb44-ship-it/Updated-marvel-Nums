@@ -44,11 +44,20 @@ function delivery(d: { details?: any; toolLink?: any; deliverableFile?: any; del
   return parts.join('\n');
 }
 
-const pictureCats = () => (process.env.LEGACY_PICTURE_CATEGORIES || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-const isPictureCategory = (c: string) => {
+const envCats = () => (process.env.LEGACY_PICTURE_CATEGORIES || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+/** `explicit` = the categories the admin ticked as "working pictures". Without a tick list, the name decides (pic / photo / image / screenshot). */
+const makePictureCheck = (explicit: string[] | null) => (c: string) => {
   const k = c.trim().toLowerCase();
-  return pictureCats().includes(k) || /pic|photo|image|screenshot/.test(k);
+  if (explicit) return explicit.includes(k);
+  return envCats().includes(k) || /pic|photo|image|screenshot/.test(k);
 };
+
+/** Every category used on the old site, with how many items it holds (so the admin can tick the working-picture ones). */
+export async function legacyCategories(): Promise<{ name: string; count: number }[]> {
+  const m = new Map<string, number>();
+  try { for await (const l of mongoLegacyDocs('logs')) { const c = clean(l.category) || 'General'; m.set(c, (m.get(c) || 0) + 1); } } catch { /* none */ }
+  return [...m].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+}
 
 let running = false;
 export const legacyCatalogRunning = () => running;
@@ -56,12 +65,17 @@ export async function legacyCatalogAvailable(): Promise<number> {
   try { return await mongoLegacyCount('logs'); } catch { return 0; }
 }
 
-export async function runLegacyCatalogImport(): Promise<LegacyCatalogResult> {
+export async function runLegacyCatalogImport(pictureCategories?: string[]): Promise<LegacyCatalogResult> {
   if (running) throw new Error('An import is already running.');
   running = true;
   try {
     const now = Date.now();
     const r: LegacyCatalogResult = { manualProducts: 0, manualStock: 0, pictures: 0, tools: 0, soldOut: 0, alreadyHere: 0, at: now, routes: [] };
+    const saved = (db.getSettings() as any).legacyPictureCategories as string[] | undefined;
+    const chosen = Array.isArray(pictureCategories) ? pictureCategories : Array.isArray(saved) ? saved : null;
+    const explicit = chosen ? chosen.map(x => String(x).trim().toLowerCase()) : null;
+    if (Array.isArray(pictureCategories)) db.updateSettings({ legacyPictureCategories: pictureCategories } as any);
+    const isPictureCategory = makePictureCheck(explicit);
     const routeCount = new Map<string, number>();
     const route = (cat: string, to: string) => { const k = cat + '\u0000' + to; routeCount.set(k, (routeCount.get(k) || 0) + 1); };
     let sort = db.getProducts().length;
@@ -74,6 +88,35 @@ export async function runLegacyCatalogImport(): Promise<LegacyCatalogResult> {
       const active = l.available !== false;
       const kind: 'log' | 'tool' = l.type === 'tool' ? 'tool' : 'log';
       const folder = l.listingType === 'folder' && Array.isArray(l.subAccounts);
+
+      const toPictures = isPictureCategory(category);
+      // If this item was brought over earlier into the Marketplace but is a working picture, take it out of there first.
+      if (toPictures) {
+        for (const mp of db.getMarketProducts().filter(x => x.id === `mkp_old_${oid}` || x.id.startsWith(`mkp_old_${oid}_`))) db.deleteMarketProduct(mp.id);
+      }
+
+      // ---------- folder in a working-picture category: every unsold account becomes its own Pictures item
+      if (folder && toPictures) {
+        const free = (l.subAccounts as any[]).filter(sa => !sa.sold && delivery(sa));
+        if (!free.length) { r.soldOut++; continue; }
+        const tutL = l.tutorial || {};
+        let made = 0;
+        for (const sa of free) {
+          const pid = `prd_old_${oid}_${hex(sa._id)}`;
+          if (db.getProductById(pid)) { r.alreadyHere++; continue; }
+          const tut = sa.tutorial && (sa.tutorial.videoUrl || sa.tutorial.linkUrl) ? sa.tutorial : tutL;
+          const sp: Product = {
+            id: pid, category: 'picture', name: `${title} — ${clean(sa.label) || 'Item'}`.slice(0, 160), description: clean(l.description).slice(0, 1000),
+            logoUrl: absUrl(sa.picture) || absUrl(l.picture), price: num(sa.price) || num(l.price), stockMode: 'limited', stockLimit: 1,
+            credentials: delivery(sa), tutorialUrl: clean(tut.videoUrl) || clean(tut.linkUrl),
+            tutorialNote: Array.isArray(tut.images) && tut.images.length ? tut.images.map((u: string) => absUrl(u) || u).join('\n') : '',
+            isActive: active, sortOrder: sort++, createdAt: created, updatedAt: now
+          };
+          db.addProduct(sp); r.pictures++; made++;
+        }
+        if (made) route(category, 'Pictures');
+        continue;
+      }
 
       // ---------- folder: one stock item per unsold account, grouped by price -> Marketplace
       if (folder) {
@@ -106,7 +149,6 @@ export async function runLegacyCatalogImport(): Promise<LegacyCatalogResult> {
       if (left <= 0) { r.soldOut++; continue; }
       if (!content) { r.soldOut++; continue; }                                  // nothing to deliver, so nothing to sell
 
-      const toPictures = isPictureCategory(category);
       const toShop = kind === 'tool' || toPictures;
 
       if (toShop) {

@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from 'express';
 import { db } from './db.js';
 import { runLegacyImport, legacyDataAvailable } from './legacyImport.js';
-import { runLegacyCatalogImport, legacyCatalogAvailable } from './legacyCatalog.js';
+import { runLegacyCatalogImport, legacyCatalogAvailable, legacyCategories } from './legacyCatalog.js';
 
 type Deps = {
   requireAdmin: (req: Request, res: Response, next: NextFunction) => void;
@@ -36,13 +36,16 @@ export function registerDatabaseRoutes(app: Express, deps: Deps) {
   app.get('/api/admin/database/legacy-catalog', requireAdmin, async (_req, res) => {
     const s = db.databaseStatus();
     const waiting = s.mongo.configured ? await legacyCatalogAvailable() : 0;
-    res.json({ configured: s.mongo.configured, waiting, last: (db.getSettings() as any).legacyCatalog || null });
+    const categories = s.mongo.configured && waiting > 0 ? await legacyCategories() : [];
+    const st: any = db.getSettings();
+    res.json({ configured: s.mongo.configured, waiting, last: st.legacyCatalog || null, categories, pictureCategories: Array.isArray(st.legacyPictureCategories) ? st.legacyPictureCategories : null });
   });
 
   app.post('/api/admin/database/import-legacy-catalog', requireAdmin, async (req, res) => {
     if (!db.databaseStatus().mongo.configured) return res.status(400).json({ error: 'Add MONGODB_URI in Render first.' });
     try {
-      const r = await runLegacyCatalogImport();
+      const pc = Array.isArray(req.body?.pictureCategories) ? req.body.pictureCategories.map((x: any) => String(x).slice(0, 120)).slice(0, 200) : undefined;
+      const r = await runLegacyCatalogImport(pc);
       audit(req, 'LEGACY_CATALOG_IMPORT', undefined, `Added ${r.manualProducts} marketplace products, ${r.pictures} pictures, ${r.tools} tools`);
       res.json({ success: true, result: r });
     } catch (e: any) {
