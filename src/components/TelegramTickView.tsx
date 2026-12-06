@@ -66,7 +66,7 @@ export const TelegramTickView: React.FC<Props> = ({ walletBalance, onOpenFundWal
             {data.notice && <div className="text-xs text-amber-700 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 whitespace-pre-wrap">{data.notice}</div>}
             <div><label className="block text-[10px] uppercase tracking-wider font-bold text-slate-500 mb-1">Your Telegram username</label><input className={input} value={username} onChange={e => setUsername(e.target.value)} placeholder="@yourusername" autoCapitalize="none" autoCorrect="off" /></div>
             <div><label className="block text-[10px] uppercase tracking-wider font-bold text-slate-500 mb-1">Package</label>
-              <div className="grid sm:grid-cols-2 gap-2">{data.packages.map(p => (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{data.packages.map(p => (
                 <button key={p.id} onClick={() => setPick(p.id)} className={`flex items-center justify-between gap-3 p-4 rounded-2xl border text-left transition-colors ${pick === p.id ? 'bg-emerald-500/10 border-emerald-500/50' : 'bg-slate-900 border-slate-800 hover:border-emerald-500/30'}`}>
                   <span className="min-w-0"><span className="block text-sm font-bold text-slate-50">{monthsText(p.months)}</span>{p.label && <span className="block text-[11px] text-emerald-700 font-bold">{p.label}</span>}</span>
                   <span className="text-sm font-black font-mono text-emerald-700 shrink-0">{money(p.price)}</span>

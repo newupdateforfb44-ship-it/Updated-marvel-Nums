@@ -85,7 +85,7 @@ const Browse: React.FC<Props & { mode: 'number' | 'service'; onBought: () => voi
       {!country ? <EmptyState icon={CalendarClock} title="Choose a country" text={mode === 'number' ? 'Then pick how long you want to keep the number.' : 'Then pick the app and how long you need it.'} />
         : rows === null ? <div className="skeleton h-32 rounded-2xl" />
         : rows.length === 0 ? <EmptyState icon={CalendarClock} title="Nothing available" text="Try another country." />
-        : <div className="grid sm:grid-cols-2 gap-2.5">{rows.map((r, i) => (
+        : <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">{rows.map((r, i) => (
           <button key={i} onClick={() => setPick(r)} className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-emerald-500/40 text-left">
             <span className="min-w-0"><span className="block text-sm font-bold text-slate-50 truncate">{r.title}</span><span className="block text-[11px] text-slate-400 truncate">{r.sub}</span></span>
             <span className="text-sm font-black font-mono text-emerald-700 shrink-0">{money(r.price)}</span>

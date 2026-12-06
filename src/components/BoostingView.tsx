@@ -51,8 +51,8 @@ export const BoostingView: React.FC<Props> = ({ walletBalance, onOpenFundWallet,
       {error && <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700">{error}</div>}
       <div>
         <h2 className="text-sm font-extrabold text-slate-50 mb-3">Choose a server</h2>
-        {servers === null ? <div className="grid sm:grid-cols-2 gap-4"><div className="skeleton h-32 rounded-2xl" /><div className="skeleton h-32 rounded-2xl" /></div> : (
-          <div className="grid sm:grid-cols-2 gap-4">
+        {servers === null ? <div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><div className="skeleton h-32 rounded-2xl" /><div className="skeleton h-32 rounded-2xl" /></div> : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {servers.map(s => (
               <button
                 key={s.id}
@@ -151,7 +151,7 @@ const NewOrder: React.FC<{ server: BoostServerInfo; walletBalance: number; onOpe
   if (cats.length === 0) return <div className="py-14 text-center text-sm text-slate-500">{error || 'No services are available right now. Please check back soon.'}</div>;
 
   return (
-    <div className="grid lg:grid-cols-5 gap-5">
+    <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
       <div className="lg:col-span-3 p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
         <div className="relative">
           <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />

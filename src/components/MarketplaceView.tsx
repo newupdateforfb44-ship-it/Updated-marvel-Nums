@@ -89,7 +89,7 @@ const Section: React.FC<{ cats: MergedCategory[]; loadError: string; reload: () 
               <div className="text-xs text-slate-400">{c.products.length} {c.products.length === 1 ? 'listing' : 'listings'}</div>
             </div>
           </div>
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {c.products.map(p => (
               <div key={p.sourceId + ':' + p.id} className={`rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden flex flex-col ${p.inStock ? '' : 'opacity-60'}`}>
                 <div className="p-4 flex-1">

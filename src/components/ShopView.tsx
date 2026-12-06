@@ -158,12 +158,12 @@ export const ShopView: React.FC<ShopViewProps> = ({ category, walletBalance, onO
       {error && <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700">{error}</div>}
 
       {products === null ? (
-        <div className="grid sm:grid-cols-2 gap-4">{[0, 1, 2, 3].map(i => <div key={i} className="skeleton h-40 rounded-2xl" />)}</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">{[0, 1, 2, 3].map(i => <div key={i} className="skeleton h-40 rounded-2xl" />)}</div>
       ) : tab === 'browse' ? (
         products.length === 0 ? (
           <EmptyState icon={Package} title="Nothing here yet" text={copy.empty} />
         ) : (
-          <div className="grid sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {products.map(p => (
               <div key={p.id} className="p-5 rounded-2xl bg-slate-900 border border-slate-800/80 hover:border-slate-700 transition-colors flex flex-col gap-4">
                 <div className="flex items-start gap-3.5">

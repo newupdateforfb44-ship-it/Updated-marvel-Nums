@@ -10,7 +10,7 @@ interface FloatingMenuProps {
 
 /**
  * Floating quick-menu for signed-in customers.
- * One round button that fans its tools out as round buttons in two arcs (a circle shape),
+ * One round button that fans its tools out as round buttons in two circles (arcs),
  * instead of opening a box.
  *
  * To change what appears, edit the `items` list. They fill the arcs in RINGS below, closest arc first.
@@ -18,10 +18,9 @@ interface FloatingMenuProps {
  * (r = distance from the button, angles go from straight up (0) to straight left (90)).
  */
 const RINGS = [
-  { r: 95, angles: [10, 80] },
-  { r: 175, angles: [10, 50] },
-  { r: 250, angles: [5, 35, 65] },
-  { r: 330, angles: [5, 28] }
+  // Two clean quarter-circles around the button: 3 tools on the inner circle, 5 on the outer one.
+  { r: 110, angles: [10, 45, 80] },
+  { r: 210, angles: [5, 27, 49, 71, 90] }
 ];
 const BTN = 48; // size of each round tool button, in px
 

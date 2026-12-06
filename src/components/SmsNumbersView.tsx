@@ -93,7 +93,7 @@ const Buy: React.FC<Props & { onBought: () => void }> = ({ walletBalance, onOpen
 
   return (
     <div className="space-y-4">
-      <div className="grid sm:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div><label className="block text-[10px] uppercase tracking-wider font-bold text-slate-500 mb-1">Line</label>
           <Select value={server} onChange={setServer} options={servers.map(s => ({ value: String(s.server_number), label: s.name }))} placeholder="Choose a line" /></div>
         <div><label className="block text-[10px] uppercase tracking-wider font-bold text-slate-500 mb-1">Country</label>
@@ -106,7 +106,7 @@ const Buy: React.FC<Props & { onBought: () => void }> = ({ walletBalance, onOpen
           {services === null ? <div className="skeleton h-40 rounded-2xl" /> : shown.length === 0 ? (
             <EmptyState icon={Search} title="Nothing available" text="Try another country or line." />
           ) : (
-            <div className="grid sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {shown.map(s => (
                 <button key={s.id} onClick={() => setPick(s)} className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-emerald-500/40 text-left transition-colors">
                   <span className="text-sm font-bold text-slate-50 truncate">{s.name}</span>

@@ -135,7 +135,7 @@ const Form: React.FC<Props & { kind: 'airtime' | 'data' | 'tv'; status: Status; 
           <label className={lab}>{kind === 'data' ? 'Data plan' : 'Package'}</label>
           {cats.length > 2 && <Chips value={cat} onChange={setCat} items={cats.map(c => ({ id: c, label: c }))} />}
           {plans === null ? <div className="skeleton h-32 rounded-2xl" /> : shown.length === 0 ? <EmptyState icon={kind === 'data' ? Wifi : Tv} title="No plans found" text="Try another network." />
-            : <div className="grid sm:grid-cols-2 gap-2">{shown.map(p => (
+            : <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{shown.map(p => (
               <button key={p.code + p.service_id} onClick={() => setPlanCode(p.code)} className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl border text-left transition-colors ${planCode === p.code ? 'bg-emerald-500/10 border-emerald-500/50' : 'bg-slate-900 border-slate-800 hover:border-emerald-500/30'}`}>
                 <span className="text-sm font-bold text-slate-50 min-w-0 break-words">{p.name}</span><span className="text-sm font-black font-mono text-emerald-700 shrink-0">{money(p.price)}</span>
               </button>))}</div>}

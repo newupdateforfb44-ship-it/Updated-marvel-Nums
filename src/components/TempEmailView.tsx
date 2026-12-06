@@ -81,7 +81,7 @@ const Buy: React.FC<Props & { onBought: () => void }> = ({ walletBalance, onOpen
         : <div><label className="block text-[10px] uppercase tracking-wider font-bold text-slate-500 mb-1">Website the code comes from</label><Select value={site} onChange={setSite} options={opts.sites.map(d => ({ value: d, label: d }))} searchable /></div>)}
       <ErrorNote text={error} />
       {items === null ? <div className="skeleton h-32 rounded-2xl" /> : items.length === 0 ? <EmptyState icon={Mail} title="Nothing available" text="Try another domain, website or server." /> : (
-        <div className="grid sm:grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {items.map(i => (
             <button key={i.id} disabled={i.count <= 0} onClick={() => setPick(i)} className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-emerald-500/40 text-left disabled:opacity-50">
               <span className="min-w-0"><span className="block text-sm font-bold text-slate-50 truncate">{i.name}</span><span className="block text-[11px] text-slate-400">{i.count > 0 ? `${i.count.toLocaleString()} in stock` : 'Out of stock'}</span></span>
