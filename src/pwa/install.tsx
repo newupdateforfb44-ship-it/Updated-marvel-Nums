@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, Share, SquarePlus, X, Smartphone } from 'lucide-react';
+import { Download, Share, SquarePlus, X, Smartphone, MoreVertical, MonitorSmartphone } from 'lucide-react';
 import { LogoMark } from '../components/ui/Logo';
 
 interface BIPEvent extends Event {
@@ -7,31 +7,47 @@ interface BIPEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-let deferred: BIPEvent | null = null;
+const w = (): any => (typeof window !== 'undefined' ? window : {});
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach(l => l());
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('beforeinstallprompt', e => {
-    e.preventDefault(); // we show our own install button instead of the browser's mini bar
-    deferred = e as BIPEvent;
+  // index.html already caught the event (window.__bip); we just listen for updates.
+  window.addEventListener('mn-bip', () => {
+    if (w().__bip) { try { localStorage.removeItem('mn_installed'); } catch { /* ignore */ } } // prompt available = not installed here
     notify();
   });
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); w().__bip = e; try { localStorage.removeItem('mn_installed'); } catch { /* ignore */ } notify(); });
   window.addEventListener('appinstalled', () => {
-    deferred = null;
+    w().__bip = null;
     try { localStorage.setItem('mn_installed', '1'); } catch { /* ignore */ }
     notify();
   });
 }
 
 const isStandalone = () =>
-  window.matchMedia?.('(display-mode: standalone)').matches || (navigator as any).standalone === true;
+  window.matchMedia?.('(display-mode: standalone)').matches ||
+  window.matchMedia?.('(display-mode: minimal-ui)').matches ||
+  (navigator as any).standalone === true;
 const isIOS = () =>
   /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isAndroid = () => /android/i.test(navigator.userAgent);
+
+/** True when this device already has the app installed (checked each load, so uninstalling brings the button back). */
+let installedHere = (() => { try { return localStorage.getItem('mn_installed') === '1'; } catch { return false; } })();
+if (typeof navigator !== 'undefined' && (navigator as any).getInstalledRelatedApps) {
+  (navigator as any).getInstalledRelatedApps()
+    .then((apps: unknown[]) => {
+      installedHere = apps.length > 0;
+      try { installedHere ? localStorage.setItem('mn_installed', '1') : localStorage.removeItem('mn_installed'); } catch { /* ignore */ }
+      notify();
+    })
+    .catch(() => { /* keep the saved value */ });
+}
 
 export function useInstall() {
   const [, force] = useState(0);
-  const [iosHelp, setIosHelp] = useState(false);
+  const [help, setHelp] = useState(false);
 
   useEffect(() => {
     const l = () => force(n => n + 1);
@@ -41,31 +57,49 @@ export function useInstall() {
 
   const standalone = typeof window !== 'undefined' && isStandalone();
   const ios = typeof window !== 'undefined' && isIOS();
-  // Show the button when installed apps are possible: Chrome/Edge/Android gave us a prompt, or it's an iPhone/iPad.
-  const canInstall = !standalone && (!!deferred || ios);
+  // Always offer install unless the app is already installed / running as the installed app.
+  const canInstall = !standalone && !installedHere;
 
   const install = useCallback(async () => {
-    if (deferred) {
-      await deferred.prompt();
-      await deferred.userChoice.catch(() => null);
-      deferred = null;
+    const d: BIPEvent | null = w().__bip || null;
+    if (d) {
+      try {
+        await d.prompt();
+        const choice = await d.userChoice.catch(() => null);
+        if (choice?.outcome === 'accepted') { installedHere = true; try { localStorage.setItem('mn_installed', '1'); } catch { /* ignore */ } }
+      } catch { setHelp(true); }
+      w().__bip = null;
       notify();
-    } else if (ios) {
-      setIosHelp(true);
+    } else {
+      setHelp(true); // browser gave no prompt: show exact steps for this device
     }
-  }, [ios]);
+  }, []);
 
-  return { canInstall, install, iosHelp, closeIosHelp: () => setIosHelp(false) };
+  return { canInstall, install, ios, iosHelp: help, closeIosHelp: () => setHelp(false) };
 }
 
-/** Step-by-step sheet for iPhone/iPad, where Apple has no install button. */
+/** Step-by-step sheet used when the browser cannot show its own install prompt. */
 export const IosInstallSheet: React.FC<{ open: boolean; onClose: () => void; brand: string }> = ({ open, onClose, brand }) => {
   if (!open) return null;
-  const steps: [React.ReactNode, string][] = [
-    [<Share className="w-5 h-5" />, 'Tap the Share button at the bottom of Safari'],
-    [<SquarePlus className="w-5 h-5" />, 'Scroll down and tap "Add to Home Screen"'],
-    [<Smartphone className="w-5 h-5" />, `Tap Add. ${brand} now opens like a normal app`]
-  ];
+  const ios = isIOS();
+  const android = isAndroid();
+  const steps: [React.ReactNode, string][] = ios
+    ? [
+        [<Share className="w-5 h-5" />, 'Tap the Share button at the bottom of Safari'],
+        [<SquarePlus className="w-5 h-5" />, 'Scroll down and tap "Add to Home Screen"'],
+        [<Smartphone className="w-5 h-5" />, `Tap Add. ${brand} now opens like a normal app`]
+      ]
+    : android
+    ? [
+        [<MoreVertical className="w-5 h-5" />, 'Tap the three-dot menu at the top of Chrome'],
+        [<SquarePlus className="w-5 h-5" />, 'Tap "Install app" or "Add to Home screen"'],
+        [<Smartphone className="w-5 h-5" />, `Tap Install. ${brand} now opens like a normal app`]
+      ]
+    : [
+        [<MonitorSmartphone className="w-5 h-5" />, 'Use Chrome or Edge, and look for the install icon at the right end of the address bar'],
+        [<MoreVertical className="w-5 h-5" />, 'Or open the browser menu and choose "Install" / "Save and share → Install page as app"'],
+        [<Smartphone className="w-5 h-5" />, `Confirm. ${brand} opens in its own window`]
+      ];
   return (
     <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-50/40 backdrop-blur-sm" onClick={onClose}>
       <div className="w-full sm:max-w-sm bg-slate-950 rounded-t-3xl sm:rounded-3xl border border-slate-800 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] page-enter" onClick={e => e.stopPropagation()}>
@@ -74,7 +108,7 @@ export const IosInstallSheet: React.FC<{ open: boolean; onClose: () => void; bra
             <LogoMark size={44} />
             <div>
               <div className="text-base font-extrabold text-slate-50">Install {brand}</div>
-              <div className="text-xs text-slate-400">Add it to your home screen</div>
+              <div className="text-xs text-slate-400">Add it to your device</div>
             </div>
           </div>
           <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-800"><X className="w-5 h-5" /></button>
@@ -87,54 +121,42 @@ export const IosInstallSheet: React.FC<{ open: boolean; onClose: () => void; bra
             </li>
           ))}
         </ol>
-        <p className="mt-4 text-[11px] text-slate-500">This works in Safari. If you are in another browser, open this page in Safari first.</p>
+        {ios && <p className="mt-4 text-[11px] text-slate-500">This works in Safari. If you are in another browser, open this page in Safari first.</p>}
       </div>
     </div>
   );
 };
 
-/** Compact button for menus and headers. */
+/** Install button for menus and headers. Always visible until the app is installed on this device. */
 export const InstallButton: React.FC<{ brand: string; className?: string; label?: string }> = ({ brand, className = '', label = 'Install app' }) => {
   const { canInstall, install, iosHelp, closeIosHelp } = useInstall();
-  if (!canInstall && !iosHelp) return null;
+  if (!canInstall) return null;
   return (
     <>
-      {canInstall && (
-        <button type="button" onClick={install} className={className}>
-          <Download className="w-[18px] h-[18px]" /> {label}
-        </button>
-      )}
+      <button type="button" onClick={install} className={className}>
+        <Download className="w-[18px] h-[18px]" /> {label}
+      </button>
       <IosInstallSheet open={iosHelp} onClose={closeIosHelp} brand={brand} />
     </>
   );
 };
 
-/** Dismissible banner shown to customers inside the dashboard. */
+/** Permanent banner at the top of the dashboard. No close button: it only disappears once the app is installed on this device. */
 export const InstallBanner: React.FC<{ brand: string }> = ({ brand }) => {
   const { canInstall, install, iosHelp, closeIosHelp } = useInstall();
-  const [hidden, setHidden] = useState(() => {
-    try { return Date.now() - Number(localStorage.getItem('mn_install_dismissed') || 0) < 7 * 864e5; } catch { return false; }
-  });
-  if ((!canInstall || hidden) && !iosHelp) return null;
-  const dismiss = () => {
-    try { localStorage.setItem('mn_install_dismissed', String(Date.now())); } catch { /* ignore */ }
-    setHidden(true);
-  };
+  if (!canInstall) return null;
   return (
     <>
-      {canInstall && !hidden && (
-        <div className="px-4 sm:px-8 pt-4 max-w-6xl w-full mx-auto">
-          <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
-            <LogoMark size={40} />
-            <div className="flex-1 min-w-0">
-              <div className="text-sm font-bold text-slate-50">Install the {brand} app</div>
-              <div className="text-xs text-slate-400">Opens full screen from your home screen, like a normal app.</div>
-            </div>
-            <button onClick={install} className="shrink-0 px-4 py-2 rounded-xl bg-emerald-500 text-white text-sm font-semibold hover:bg-emerald-600">Install</button>
-            <button onClick={dismiss} aria-label="Not now" className="shrink-0 p-1.5 text-slate-500 hover:text-slate-50"><X className="w-4 h-4" /></button>
+      <div className="px-4 sm:px-8 pt-4 max-w-6xl w-full mx-auto">
+        <div className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+          <LogoMark size={40} />
+          <div className="flex-1 min-w-0">
+            <div className="text-sm font-bold text-slate-50">Install the {brand} app</div>
+            <div className="text-xs text-slate-400">Opens full screen from your home screen, like a normal app.</div>
           </div>
+          <button onClick={install} className="shrink-0 px-4 py-2 rounded-xl bg-emerald-500 text-white text-sm font-semibold hover:bg-emerald-600">Install</button>
         </div>
-      )}
+      </div>
       <IosInstallSheet open={iosHelp} onClose={closeIosHelp} brand={brand} />
     </>
   );
