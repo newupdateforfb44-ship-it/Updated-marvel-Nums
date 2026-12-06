@@ -74,7 +74,7 @@ h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0
 }
 
 .page-enter { animation: page-in 220ms cubic-bezier(.22,.8,.3,1); }
-@keyframes page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes page-in { from { opacity: 0; } to { opacity: 1; } }  /* opacity only: a transform here would trap every pop-up inside the page */
 
 .toast-in { animation: toast-in 280ms cubic-bezier(.22,.8,.3,1); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-12px) scale(.97); } to { opacity: 1; transform: none; } }
@@ -110,7 +110,6 @@ button, a, input, select, textarea { transition: color .15s ease, background-col
 input, select, textarea { font-size: 16px; }                     /* stops iPhones zooming in when a field is tapped */
 @media (min-width: 640px) { input, select, textarea { font-size: 14px; } }
 img { max-width: 100%; }
-.page-enter { will-change: opacity, transform; }
 @media (max-width: 1023px) { main { padding-bottom: 1.5rem; } }
 
 /* Pop-up motion for branded dialogs, drop-downs and sheets */
