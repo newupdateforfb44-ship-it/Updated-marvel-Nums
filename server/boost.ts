@@ -26,7 +26,8 @@ export function serverConfig(id: string): BoostServerConfig {
     enabled: saved?.enabled ?? true,
     rateToNgn: saved?.rateToNgn && saved.rateToNgn > 0 ? saved.rateToNgn : DEFAULT_RATE,
     markupPercent: saved?.markupPercent !== undefined && saved.markupPercent >= 0 ? saved.markupPercent : DEFAULT_MARKUP,
-    hidden: saved?.hidden || []
+    hidden: saved?.hidden || [],
+    overrides: saved?.overrides || {}
   };
 }
 export const isConfigured = (id: string) => { const c = serverConfig(id); return !!(c.apiKey && c.apiUrl); };
@@ -92,8 +93,8 @@ export async function fetchServices(serverId: string, force = false): Promise<Bo
 const orderable = (s: BoostService) => /^default$/i.test(s.type);
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-export const per1000 = (s: BoostService, c: BoostServerConfig) => round2(applyAdjust(c.id || '', s.rate * c.rateToNgn * (1 + c.markupPercent / 100), { perUnits: 1, decimals: true }));
-export const chargeFor = (s: BoostService, c: BoostServerConfig, qty: number) => Math.max(1, Math.ceil(applyAdjust(c.id || '', s.rate * c.rateToNgn * (1 + c.markupPercent / 100), { perUnits: 1, decimals: true }) * qty / 1000 * 100) / 100);
+export const per1000 = (s: BoostService, c: BoostServerConfig) => c.overrides?.[s.id] > 0 ? round2(c.overrides[s.id]) : round2(applyAdjust(c.id || '', s.rate * c.rateToNgn * (1 + c.markupPercent / 100), { perUnits: 1, decimals: true }));
+export const chargeFor = (s: BoostService, c: BoostServerConfig, qty: number) => Math.max(1, Math.ceil(per1000(s, c) * qty / 1000 * 100) / 100);
 export const costFor = (s: BoostService, c: BoostServerConfig, qty: number) => round2(s.rate * c.rateToNgn * qty / 1000);
 
 // ---------------------------------------------------------------- status mapping and settling
@@ -384,8 +385,32 @@ export function registerBoostRoutes(app: Express, deps: Deps) {
       const cfg = serverConfig(id);
       const hidden = new Set(cfg.hidden);
       const list = await fetchServices(id, req.query.refresh === '1');
-      res.json({ services: list.map(s => ({ ...s, per1000: per1000(s, cfg), orderable: orderable(s), hidden: hidden.has(s.id) })) });
+      res.json({ services: list.map(s => ({ ...s, per1000: per1000(s, cfg), orderable: orderable(s), hidden: hidden.has(s.id), override: cfg.overrides?.[s.id] ?? null, cost1000: round2(s.rate * cfg.rateToNgn) })) });
     } catch (e: any) { res.status(e.status || 502).json({ error: e.message || 'Could not load services.' }); }
+  });
+
+  /** Exact customer price per 1,000 for services. body: { ids, price } (price empty = back to automatic) or { ids, percent } (cost + percent) */
+  app.post('/api/admin/boost/:server/override', requireAdmin, async (req, res) => {
+    const id = serverOr404(req, res); if (!id) return;
+    const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 5000) : [];
+    if (!ids.length) return res.status(400).json({ error: 'Choose at least one service.' });
+    try {
+      const cfg = serverConfig(id); const overrides = { ...(cfg.overrides || {}) };
+      const price = req.body?.price; const pct = req.body?.percent;
+      if (pct !== undefined && pct !== null && pct !== '') {
+        const n = Number(pct); if (!Number.isFinite(n) || n < -50 || n > 1000) return res.status(400).json({ error: 'Percent must be between -50 and 1000.' });
+        const list = await fetchServices(id, false); const byId = new Map(list.map(x => [x.id, x]));
+        for (const sid of ids) { const sv = byId.get(sid); if (sv) overrides[sid] = Math.max(0.01, round2(sv.rate * cfg.rateToNgn * (1 + n / 100))); }
+      } else if (price === null || price === '' || price === undefined) {
+        for (const sid of ids) delete overrides[sid];
+      } else {
+        const n = Number(price); if (!Number.isFinite(n) || n <= 0 || n > 10_000_000) return res.status(400).json({ error: 'Type a price above zero.' });
+        for (const sid of ids) overrides[sid] = round2(n);
+      }
+      db.updateSettings({ boost: { ...(db.getSettings().boost || {}), [id]: { ...cfg, overrides } } });
+      audit(req, 'BOOST_PRICE_OVERRIDE', { type: 'boost-server', id }, `${ids.length} service(s)`);
+      res.json({ success: true });
+    } catch (e: any) { res.status(e.status || 502).json({ error: e.message || 'Could not save the price.' }); }
   });
 
   app.post('/api/admin/boost/:server/hidden', requireAdmin, (req, res) => {

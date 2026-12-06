@@ -418,8 +418,89 @@ export function registerMarketRoutes(app: Express, deps: Deps) {
     res.json({ success: true });
   });
 
+  /** Price many provider items at once. body: { ids, percent } sets cost + percent; { ids, price } an exact price; { ids, reset: true } back to automatic. */
+  app.post('/api/admin/market/:source/override-bulk', requireAdmin, async (req, res) => {
+    const id = sourceOr404(req, res); if (!id || isManual(id)) return res.status(400).json({ error: 'Not for your own stock.' });
+    const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 5000) : [];
+    if (!ids.length) return res.status(400).json({ error: 'Choose at least one item.' });
+    try {
+      const cfg = sourceConfig(id); const overrides = { ...cfg.overrides };
+      if (req.body?.reset) { for (const x of ids) delete overrides[x]; }
+      else if (req.body?.percent !== undefined && req.body?.percent !== '') {
+        const n = Number(req.body.percent); if (!Number.isFinite(n) || n < -50 || n > 1000) return res.status(400).json({ error: 'Percent must be between -50 and 1000.' });
+        const list = await getSavedCatalog(id); const byId = new Map(list.map((i: any) => [i.id, i]));
+        for (const x of ids) { const it: any = byId.get(x); if (it && it.price > 0) overrides[x] = Math.max(1, round2(it.price * (1 + n / 100))); }
+      } else {
+        const n = Number(req.body?.price); if (!Number.isFinite(n) || n <= 0 || n > 10_000_000) return res.status(400).json({ error: 'Type a price above zero.' });
+        for (const x of ids) overrides[x] = round2(n);
+      }
+      db.updateSettings({ market: { ...(db.getSettings().market || {}), [id]: { ...cfg, overrides } } });
+      audit(req, 'MARKET_PRICE_OVERRIDE', { type: 'market-source', id }, `${ids.length} items`);
+      res.json({ success: true });
+    } catch (e: any) { res.status(502).json({ error: e.message || 'Could not save the prices.' }); }
+  });
+
   // ---- admin: your own stock
   const manualView = (p: MarketProduct) => { const items = db.getMarketStock(p.id); return { ...p, stock: items.filter(i => !i.soldAt).length, sold: items.filter(i => i.soldAt).length }; };
+  // Categories: a saved list (so an empty category can exist) plus every category a product already uses.
+  const savedCats = (): string[] => { const v = (db.getSettings() as any).manualCategories; return Array.isArray(v) ? v.map(String) : []; };
+  const catList = () => {
+    const counts = new Map<string, number>(); for (const c of savedCats()) counts.set(c, 0);
+    for (const p of db.getMarketProducts()) counts.set(p.category, (counts.get(p.category) || 0) + 1);
+    return [...counts].map(([name, products]) => ({ name, products })).sort((a, b) => a.name.localeCompare(b.name));
+  };
+  app.get('/api/admin/market/manual/categories', requireAdmin, (_req, res) => { res.json({ categories: catList() }); });
+  app.post('/api/admin/market/manual/categories', requireAdmin, (req, res) => {
+    const name = clean(req.body?.name, 60); if (!name) return res.status(400).json({ error: 'Type the category name.' });
+    if (catList().some(c => c.name.toLowerCase() === name.toLowerCase())) return res.status(400).json({ error: 'That category already exists.' });
+    db.updateSettings({ manualCategories: [...savedCats(), name] } as any);
+    audit(req, 'MARKET_CATEGORY_CREATED', { type: 'market-category', id: name, label: name });
+    res.json({ success: true, categories: catList() });
+  });
+  app.put('/api/admin/market/manual/categories', requireAdmin, (req, res) => {
+    const from = clean(req.body?.from, 60), to = clean(req.body?.to, 60);
+    if (!from || !to) return res.status(400).json({ error: 'Type the new name.' });
+    if (from !== to && catList().some(c => c.name.toLowerCase() === to.toLowerCase())) return res.status(400).json({ error: 'A category with that name already exists.' });
+    for (const p of db.getMarketProducts().filter(x => x.category === from)) db.updateMarketProduct(p.id, { category: to });
+    db.updateSettings({ manualCategories: [...new Set(savedCats().map(c => c === from ? to : c))] } as any);
+    audit(req, 'MARKET_CATEGORY_RENAMED', { type: 'market-category', id: to, label: `${from} -> ${to}` });
+    res.json({ success: true, categories: catList() });
+  });
+  app.delete('/api/admin/market/manual/categories', requireAdmin, (req, res) => {
+    const name = clean(req.query.name as string, 60);
+    if (db.getMarketProducts().some(p => p.category === name)) return res.status(400).json({ error: 'Move or delete the products in this category first.' });
+    db.updateSettings({ manualCategories: savedCats().filter(c => c !== name) } as any);
+    audit(req, 'MARKET_CATEGORY_DELETED', { type: 'market-category', id: name, label: name });
+    res.json({ success: true, categories: catList() });
+  });
+
+  /**
+   * Add products WITH their accounts in one go. body: { category, rows: [{ name, price, costPrice?, description?, items: string[] }] }
+   * A product with the same name and category is reused, so pasting more later just adds stock.
+   */
+  app.post('/api/admin/market/manual/import', requireAdmin, (req, res) => {
+    const category = clean(req.body?.category, 60) || 'Other';
+    const rows: any[] = Array.isArray(req.body?.rows) ? req.body.rows.slice(0, 500) : [];
+    if (!rows.length) return res.status(400).json({ error: 'Add at least one product.' });
+    let products = 0, items = 0; const now = Date.now(); let n = 0;
+    for (const r of rows) {
+      const name = clean(r?.name, 120); const price = Number(r?.price);
+      const list: string[] = (Array.isArray(r?.items) ? r.items : []).map((x: any) => String(x).trim()).filter(Boolean);
+      if (!name) return res.status(400).json({ error: 'Every product needs a name.' });
+      if (!Number.isFinite(price) || price <= 0 || price > 10_000_000) return res.status(400).json({ error: `Type a price above zero for "${name}".` });
+      if (list.some(x => x.length > 4000)) return res.status(400).json({ error: `An account for "${name}" is too long (4000 characters at most).` });
+      let p = db.getMarketProducts().find(x => x.category === category && x.name.toLowerCase() === name.toLowerCase());
+      if (!p) {
+        p = { id: 'mkp_' + now + '_' + (n++) + '_' + Math.random().toString(36).substring(2, 5), name, description: clean(r?.description, 1000), category, price: round2(price), costPrice: round2(Math.max(0, Number(r?.costPrice) || 0)), isActive: true, createdAt: now };
+        db.addMarketProduct(p); products++;
+      }
+      if (list.length) { db.addMarketStock(list.map((content, i) => ({ id: 'mks_' + now + '_' + (n++) + '_' + i + '_' + Math.random().toString(36).substring(2, 5), productId: p!.id, content, createdAt: now + i, soldAt: null, orderId: '' }))); items += list.length; }
+    }
+    if (!savedCats().includes(category)) db.updateSettings({ manualCategories: [...savedCats(), category] } as any);
+    audit(req, 'MARKET_BULK_IMPORT', { type: 'market-category', id: category, label: category }, `${products} products, ${items} accounts`);
+    res.json({ success: true, products, items });
+  });
+
   app.get('/api/admin/market/manual/products', requireAdminOrBot, (_req, res) => { res.json({ products: db.getMarketProducts().map(manualView) }); });
 
   const readManual = (b: any, cur?: MarketProduct) => {

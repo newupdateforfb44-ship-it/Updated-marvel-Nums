@@ -142,6 +142,8 @@ export interface ProductPurchase {
   refundAmount: number;
   refundedAt: number | null;
   createdAt: number;
+  /** Saved when an item is deleted for good, so the buyer keeps their access details */
+  snapshot?: { description: string; credentials: string; tutorialUrl: string; tutorialNote: string };
 }
 
 /** One boosting provider ("Boost Server I", "Boost Server II"). Providers use the standard SMM panel API. */
@@ -157,6 +159,8 @@ export interface BoostServerConfig {
   markupPercent: number;
   /** Provider service ids you have switched off */
   hidden: string[];
+  /** Exact customer price per 1,000 for single services (naira). Replaces the automatic price. */
+  overrides?: Record<string, number>;
 }
 
 export type BoostStatus = 'REVIEW' | 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'PARTIAL' | 'CANCELED';
