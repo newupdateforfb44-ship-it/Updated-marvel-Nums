@@ -90,7 +90,7 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
   return data as T;
 }
 
-export interface LegacyCatalogResult { manualProducts: number; manualStock: number; pictures: number; tools: number; soldOut: number; alreadyHere: number; at: number; routes: { category: string; to: string; count: number }[] }
+export interface LegacyCatalogResult { manualProducts: number; manualStock: number; pictures: number; tools: number; soldOut: number; alreadyHere: number; needsDetails: number; at: number; skipped: { title: string; category: string; reason: string }[]; routes: { category: string; to: string; count: number }[] }
 
 export const api = {
   // Auth
