@@ -47,7 +47,7 @@ export const TelegramTickView: React.FC<Props> = ({ walletBalance, onOpenFundWal
   return (
     <Page narrow>
       <PageHeader icon={BadgeCheck} title="Telegram Tick" subtitle="Get your Telegram account verified. We do it for you and update the status here." actions={<WalletChip balance={walletBalance} onClick={onOpenFundWallet} />} />
-      <Tabs value={tab} onChange={setTab} items={[{ id: 'order', label: 'Order', icon: Send }, { id: 'mine', label: 'My orders', icon: BadgeCheck }]} />
+      <Tabs fill value={tab} onChange={setTab} items={[{ id: 'order', label: 'Order', icon: Send }, { id: 'mine', label: 'My orders', icon: BadgeCheck }]} />
       {tab === 'mine' ? (
         orders === null ? <div className="skeleton h-32 rounded-2xl" /> : !orders.length ? <EmptyState icon={BadgeCheck} title="No orders yet" text="Your Telegram Tick orders will appear here." /> : (
           <div className="space-y-2.5">{orders.map(o => (

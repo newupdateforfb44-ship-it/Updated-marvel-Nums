@@ -44,13 +44,14 @@ export const WalletChip: React.FC<{ balance: number; onClick: () => void }> = ({
 );
 
 /** Segmented tabs (scroll sideways on small phones instead of wrapping). */
-export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { id: T; label: string; icon?: React.ElementType }[] }) {
+export function Tabs<T extends string>({ value, onChange, items, fill }: { value: T; onChange: (v: T) => void; items: { id: T; label: string; icon?: React.ElementType }[]; fill?: boolean }) {
+  // `fill` shares the width equally so every tab is visible on a small phone instead of scrolling sideways.
   return (
-    <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5" role="tablist">
+    <div className={fill ? 'grid gap-1.5' : 'flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1 pb-0.5'} style={fill ? { gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` } : undefined} role="tablist">
       {items.map(t => (
         <button key={t.id} role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)}
-          className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${value === t.id ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/25' : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-50 hover:border-slate-700'}`}>
-          {t.icon && <t.icon className="w-3.5 h-3.5" />}{t.label}
+          className={`${fill ? 'min-w-0 justify-center px-1.5 sm:px-4 py-2.5 text-[11px] sm:text-xs' : 'shrink-0 px-4 py-2.5 text-xs'} rounded-xl font-bold inline-flex items-center gap-1.5 transition-colors ${value === t.id ? 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/25' : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-50 hover:border-slate-700'}`}>
+          {t.icon && <t.icon className={`w-3.5 h-3.5 shrink-0 ${fill ? 'hidden min-[400px]:block' : ''}`} />}<span className={fill ? 'truncate' : ''}>{t.label}</span>
         </button>
       ))}
     </div>

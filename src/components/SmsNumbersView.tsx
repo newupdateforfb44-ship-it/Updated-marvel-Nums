@@ -21,7 +21,7 @@ export const SmsNumbersView: React.FC<Props> = ({ walletBalance, onOpenFundWalle
   return (
     <Page narrow>
       <PageHeader icon={Smartphone} title="Server II" subtitle="Temporary numbers for verification codes. Your code shows here as soon as it arrives." actions={<WalletChip balance={walletBalance} onClick={onOpenFundWallet} />} />
-      <Tabs value={tab} onChange={setTab} items={[{ id: 'buy', label: 'Get a number', icon: ShoppingCart }, { id: 'mine', label: live ? `My numbers (${live})` : 'My numbers', icon: MessageSquareText }]} />
+      <Tabs fill value={tab} onChange={setTab} items={[{ id: 'buy', label: 'Get number', icon: ShoppingCart }, { id: 'mine', label: live ? `My numbers (${live})` : 'My numbers', icon: MessageSquareText }]} />
       {tab === 'buy'
         ? <Buy walletBalance={walletBalance} onOpenFundWallet={onOpenFundWallet} onBalanceUpdated={onBalanceUpdated} onBought={() => { loadOrders(); setTab('mine'); }} />
         : <Mine orders={orders} reload={loadOrders} />}

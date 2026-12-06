@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Tabs } from './ui/PageKit';
+import { Check } from 'lucide-react';
 import { BuyNumberView } from './BuyNumberView';
 import { SmsNumbersView } from './SmsNumbersView';
 import { api } from '../api/client';
@@ -16,9 +16,14 @@ interface Props {
   initial?: 'one' | 'two';
 }
 
+const SERVERS = [
+  { id: 'one' as const, name: 'Server I', hint: 'Our main server' },
+  { id: 'two' as const, name: 'Server II', hint: 'More countries and apps' }
+];
+
 /**
  * The one Buy Number page. Server I is the original number provider; Server II (SMS-Cool) is added next to it.
- * Server II shows only when the admin has it switched on.
+ * The server chooser is shown first and only appears when the admin has Server II switched on.
  */
 export const BuyNumberHub: React.FC<Props> = ({ initial = 'one', onBalanceUpdated, ...rest }) => {
   const [server, setServer] = useState<'one' | 'two'>(initial);
@@ -30,9 +35,25 @@ export const BuyNumberHub: React.FC<Props> = ({ initial = 'one', onBalanceUpdate
   return (
     <div className="space-y-5 max-w-5xl mx-auto">
       {twoOn && (
-        <div className="max-w-xs">
-          <Tabs value={server} onChange={setServer} items={[{ id: 'one', label: 'Server I' }, { id: 'two', label: 'Server II' }]} />
-        </div>
+        <section aria-label="Choose a server" className="p-4 sm:p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
+          <div>
+            <h2 className="text-sm font-extrabold text-slate-50">Step 1: Choose a server</h2>
+            <p className="text-xs text-slate-400 mt-0.5">If a country or app is out of stock on one server, try the other.</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5" role="radiogroup">
+            {SERVERS.map(s => {
+              const on = server === s.id;
+              return (
+                <button key={s.id} role="radio" aria-checked={on} onClick={() => setServer(s.id)}
+                  className={`relative text-left p-3.5 rounded-xl border-2 transition-colors ${on ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'}`}>
+                  <span className={`absolute top-2.5 right-2.5 w-5 h-5 rounded-full flex items-center justify-center ${on ? 'bg-emerald-500 text-white' : 'border border-slate-700'}`}>{on && <Check className="w-3 h-3" />}</span>
+                  <span className="block text-base font-extrabold text-slate-50">{s.name}</span>
+                  <span className="block text-[11px] text-slate-400 mt-0.5 pr-5">{s.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
       {showTwo
         ? <SmsNumbersView walletBalance={rest.walletBalance} onOpenFundWallet={rest.onOpenFundWallet} onBalanceUpdated={onBalanceUpdated} />

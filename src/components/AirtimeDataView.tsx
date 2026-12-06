@@ -24,7 +24,7 @@ export const AirtimeDataView: React.FC<Props> = ({ walletBalance, onOpenFundWall
   return (
     <Page narrow>
       <PageHeader icon={Zap} title="Airtime, Data & Cable" subtitle="Top up any network or pay your cable TV, paid from your wallet." actions={<WalletChip balance={walletBalance} onClick={onOpenFundWallet} />} />
-      <Tabs value={tab} onChange={setTab} items={[{ id: 'airtime', label: 'Airtime', icon: Phone }, { id: 'data', label: 'Data', icon: Wifi }, { id: 'tv', label: 'Cable TV', icon: Tv }, { id: 'history', label: 'History', icon: History }]} />
+      <Tabs fill value={tab} onChange={setTab} items={[{ id: 'airtime', label: 'Airtime', icon: Phone }, { id: 'data', label: 'Data', icon: Wifi }, { id: 'tv', label: 'Cable TV', icon: Tv }, { id: 'history', label: 'History', icon: History }]} />
       {status === null ? <div className="skeleton h-40 rounded-2xl" />
         : !status.enabled ? <EmptyState icon={Zap} title="Not available right now" text={status.message || 'Please check back shortly.'} />
         : tab === 'history' ? <HistoryList rows={history} />

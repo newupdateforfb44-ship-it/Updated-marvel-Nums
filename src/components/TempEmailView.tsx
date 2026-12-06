@@ -19,7 +19,7 @@ export const TempEmailView: React.FC<Props> = ({ walletBalance, onOpenFundWallet
   return (
     <Page narrow>
       <PageHeader icon={Mail} title="Temp Email" subtitle="A disposable email address that receives your verification code." actions={<WalletChip balance={walletBalance} onClick={onOpenFundWallet} />} />
-      <Tabs value={tab} onChange={setTab} items={[{ id: 'buy', label: 'Get an email', icon: ShoppingCart }, { id: 'mine', label: 'My emails', icon: Inbox }]} />
+      <Tabs fill value={tab} onChange={setTab} items={[{ id: 'buy', label: 'Get an email', icon: ShoppingCart }, { id: 'mine', label: 'My emails', icon: Inbox }]} />
       {tab === 'buy'
         ? <Buy walletBalance={walletBalance} onOpenFundWallet={onOpenFundWallet} onBalanceUpdated={onBalanceUpdated} onBought={() => { load(); setTab('mine'); }} />
         : orders === null ? <div className="skeleton h-40 rounded-2xl" /> : !orders.length ? <EmptyState icon={Inbox} title="No emails yet" text="Emails you get will appear here with their codes." /> : <div className="space-y-3">{orders.map(o => <EmailCard key={o.id} initial={o} onChanged={load} />)}</div>}

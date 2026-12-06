@@ -24,7 +24,7 @@ export const RentalView: React.FC<Props> = ({ walletBalance, onOpenFundWallet, o
   return (
     <Page narrow>
       <PageHeader icon={CalendarClock} title="Rent a Number" subtitle="Keep a number for a week, a month or longer, and receive messages on it." actions={<WalletChip balance={walletBalance} onClick={onOpenFundWallet} />} />
-      <Tabs value={tab} onChange={setTab} items={[{ id: 'number', label: 'Number rental', icon: Phone }, { id: 'service', label: 'One app', icon: ShoppingCart }, { id: 'mine', label: 'My rentals', icon: MessageSquareText }]} />
+      <Tabs fill value={tab} onChange={setTab} items={[{ id: 'number', label: 'Number', icon: Phone }, { id: 'service', label: 'One app', icon: ShoppingCart }, { id: 'mine', label: 'My rentals', icon: MessageSquareText }]} />
       {tab === 'mine'
         ? (orders === null ? <div className="skeleton h-40 rounded-2xl" /> : !orders.length ? <EmptyState icon={CalendarClock} title="No rentals yet" text="Numbers you rent will appear here." /> : <div className="space-y-3">{orders.map(o => <RentalCard key={o.id} initial={o} onChanged={load} onBalanceUpdated={onBalanceUpdated} />)}</div>)
         : <Browse mode={tab} walletBalance={walletBalance} onOpenFundWallet={onOpenFundWallet} onBalanceUpdated={onBalanceUpdated} onBought={bought} />}
