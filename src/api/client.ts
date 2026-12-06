@@ -90,6 +90,8 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
   return data as T;
 }
 
+export interface LegacyCatalogResult { manualProducts: number; manualStock: number; pictures: number; tools: number; soldOut: number; alreadyHere: number; at: number; routes: { category: string; to: string; count: number }[] }
+
 export const api = {
   // Auth
   async signup(data: { name: string; email: string; phone?: string; password: string; acceptedTerms?: boolean }) {
@@ -402,6 +404,8 @@ export const api = {
     async smsRefund(id: string) { return request<{ ok: boolean; refunded: number }>(`/admin/sms/orders/${id}/refund`, { method: 'POST' }); },
     async getDatabaseStatus() { return request<DatabaseStatus>('/admin/database'); },
     async getLegacyStatus() { return request<{ configured: boolean; waiting: number; last: { users: number; usersSkipped: number; transactions: number; purchases: number; at: number } | null }>('/admin/database/legacy'); },
+    async getLegacyCatalogStatus() { return request<{ configured: boolean; waiting: number; last: LegacyCatalogResult | null }>('/admin/database/legacy-catalog'); },
+    async importLegacyCatalog() { return request<{ success: boolean; result: LegacyCatalogResult }>('/admin/database/import-legacy-catalog', { method: 'POST' }); },
     async importLegacy() { return request<{ success: boolean; result: { users: number; usersSkipped: number; transactions: number; purchases: number; at: number } }>('/admin/database/import-legacy', { method: 'POST' }); },
     async syncDatabase() { return request<DatabaseStatus & { success: boolean }>('/admin/database/sync', { method: 'POST' }); },
     async getMarketSourcesAdmin() { return request<{ sources: AdminMarketSource[] }>('/admin/market/sources'); },
