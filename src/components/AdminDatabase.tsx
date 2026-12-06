@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Database, RefreshCw, Loader2, CheckCircle2, AlertTriangle, CircleDashed, Users } from 'lucide-react';
-import { api, type DatabaseStatus } from '../api/client';
+import { Database, RefreshCw, Loader2, CheckCircle2, AlertTriangle, CircleDashed, Users, Package } from 'lucide-react';
+import { api, type DatabaseStatus, type LegacyCatalogResult } from '../api/client';
 
 type Feedback = (f: { type: 'success' | 'error'; message: string }) => void;
 const card = 'p-5 rounded-2xl bg-slate-900 border border-slate-800';
@@ -19,6 +19,19 @@ export const AdminDatabase: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }
   const [busy, setBusy] = useState(false);
   const [legacy, setLegacy] = useState<{ waiting: number; last: { users: number; usersSkipped: number; transactions: number; purchases: number; at: number } | null } | null>(null);
   const [importing, setImporting] = useState(false);
+  const [cat, setCat] = useState<{ waiting: number; last: LegacyCatalogResult | null } | null>(null);
+  const [importingCat, setImportingCat] = useState(false);
+  const loadCat = useCallback(() => { api.admin.getLegacyCatalogStatus().then(r => setCat({ waiting: r.waiting, last: r.last })).catch(() => {}); }, []);
+  useEffect(() => { loadCat(); }, [loadCat]);
+  const importCatalog = async () => {
+    setImportingCat(true);
+    try {
+      const r = (await api.admin.importLegacyCatalog()).result;
+      onFeedback({ type: 'success', message: `Done: ${r.manualProducts} marketplace products, ${r.pictures} pictures, ${r.tools} tools added.` });
+      loadCat();
+    } catch (e: any) { onFeedback({ type: 'error', message: e.message || 'Import failed.' }); }
+    setImportingCat(false);
+  };
 
   const load = useCallback(async () => {
     try { setSt(await api.admin.getDatabaseStatus()); }
@@ -113,6 +126,37 @@ export const AdminDatabase: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }
               <p className="text-[11px] text-slate-500">This only adds customers that are missing, so it is safe to run again. Customers log in with their old password and are moved to the new format automatically.</p>
               <button onClick={importOld} disabled={importing || legacy.waiting === 0} className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold disabled:opacity-50 inline-flex items-center gap-1.5">
                 {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Users className="w-4 h-4" />} Import old customers now
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {st.mongo.configured && (
+        <div className={card + ' space-y-3'}>
+          <div className="flex items-center gap-3">
+            <span className="w-11 h-11 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0"><Package className="w-5 h-5 text-emerald-700" /></span>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-50">Products from your old site</div>
+              <div className="text-[11px] text-slate-400">Logs go to Marketplace (Our Stock), working pictures to Pictures, tools to Tools</div>
+            </div>
+          </div>
+          {cat === null ? <div className="skeleton h-10 rounded-xl" /> : (
+            <>
+              <p className="text-xs text-slate-300">
+                {cat.waiting > 0 ? <>Found <b className="text-slate-50">{cat.waiting.toLocaleString()}</b> items in your old data.</> : 'No old products found in this MongoDB.'}
+                {cat.last && <> Last import ({new Date(cat.last.at).toLocaleString()}): <b className="text-slate-50">{cat.last.manualProducts}</b> marketplace products ({cat.last.manualStock} in stock), <b className="text-slate-50">{cat.last.pictures}</b> pictures, <b className="text-slate-50">{cat.last.tools}</b> tools. {cat.last.soldOut} sold out or empty were skipped.</>}
+              </p>
+              {cat.last && cat.last.routes.length > 0 && (
+                <div className="rounded-xl bg-slate-950 border border-slate-800 divide-y divide-slate-800 text-[11px]">
+                  {cat.last.routes.map((x, i) => (
+                    <div key={i} className="flex items-center justify-between gap-2 px-3 py-2"><span className="text-slate-300 truncate">{x.category}</span><span className="text-slate-400 shrink-0">{x.count} → {x.to}</span></div>
+                  ))}
+                </div>
+              )}
+              <p className="text-[11px] text-slate-500">Only items still in stock are brought over, and nothing is ever duplicated, so it is safe to run again.</p>
+              <button onClick={importCatalog} disabled={importingCat || cat.waiting === 0} className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold disabled:opacity-50 inline-flex items-center gap-1.5">
+                {importingCat ? <Loader2 className="w-4 h-4 animate-spin" /> : <Package className="w-4 h-4" />} Import old products now
               </button>
             </>
           )}
