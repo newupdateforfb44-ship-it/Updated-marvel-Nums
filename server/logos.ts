@@ -9,9 +9,9 @@ import { cloudinaryConfigured, uploadReceipt } from './cloudinary.js';
  * The list is small, so it is kept with the other settings. When Cloudinary is set up the picture is hosted there
  * and only its link is kept; otherwise the (already small) picture is kept inside the settings.
  */
-export interface BrandLogo { id: string; keyword: string; url: string; createdAt: number }
+export interface BrandLogo { id: string; keyword: string; url: string; createdAt: number; /** true = only for the one product with exactly this name */ exact?: boolean }
 
-const MAX_LOGOS = 80;
+const maxLogos = () => (cloudinaryConfigured() ? 400 : 80);
 const MAX_INLINE = 60_000; // characters of a data URL kept inside the settings when Cloudinary is not available
 
 const read = (): BrandLogo[] => (((db.getSettings() as any).brandLogos as BrandLogo[] | undefined) || []).filter(l => l && l.id && l.keyword && l.url);
@@ -25,7 +25,7 @@ type Deps = {
 
 export function registerLogoRoutes(app: Express, deps: Deps) {
   const { requireAdmin, audit } = deps;
-  const view = () => read().map(l => ({ id: l.id, keyword: l.keyword, url: l.url })).sort((a, b) => a.keyword.localeCompare(b.keyword));
+  const view = () => read().map(l => ({ id: l.id, keyword: l.keyword, url: l.url, exact: !!l.exact })).sort((a, b) => a.keyword.localeCompare(b.keyword));
 
   // Public: logos are not secret, and the login pages may use them too.
   app.get('/api/brand-logos', (_req, res) => {
@@ -37,14 +37,15 @@ export function registerLogoRoutes(app: Express, deps: Deps) {
 
   /** Adds a logo, or replaces the logo of a name that already exists. */
   app.post('/api/admin/brand-logos', requireAdmin, async (req, res) => {
-    const keyword = String(req.body?.keyword ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    const exact = !!req.body?.exact;
+    const keyword = String(req.body?.keyword ?? '').replace(/\s+/g, ' ').trim().slice(0, exact ? 160 : 40);
     const image = String(req.body?.image ?? '');
     if (norm(keyword).length < 2) return res.status(400).json({ error: 'Type the name first, for example Facebook or TikTok (at least 2 letters).' });
     if (!/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/.test(image)) return res.status(400).json({ error: 'Please choose a PNG, JPG or WEBP picture.' });
 
     const list = read();
-    const existing = list.find(l => norm(l.keyword) === norm(keyword));
-    if (!existing && list.length >= MAX_LOGOS) return res.status(400).json({ error: `You can keep up to ${MAX_LOGOS} logos. Delete one you no longer need.` });
+    const existing = list.find(l => norm(l.keyword) === norm(keyword) && !!l.exact === exact);
+    if (!existing && list.length >= maxLogos()) return res.status(400).json({ error: `You can keep up to ${maxLogos()} logos. Delete one you no longer need.` });
 
     let url = '';
     if (cloudinaryConfigured()) { try { url = await uploadReceipt(image, 'brand-logos'); } catch { url = ''; } }
@@ -53,7 +54,7 @@ export function registerLogoRoutes(app: Express, deps: Deps) {
       url = image;
     }
 
-    const entry: BrandLogo = { id: existing?.id || 'lg_' + crypto.randomBytes(5).toString('hex'), keyword, url, createdAt: Date.now() };
+    const entry: BrandLogo = { id: existing?.id || 'lg_' + crypto.randomBytes(5).toString('hex'), keyword, url, createdAt: Date.now(), exact };
     write(existing ? list.map(l => (l.id === existing.id ? entry : l)) : [...list, entry]);
     audit(req, 'BRAND_LOGO_SAVED', { type: 'brand-logo', id: entry.id, label: keyword }, existing ? 'Logo replaced' : 'Logo added');
     res.json({ success: true, logos: view() });
