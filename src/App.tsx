@@ -86,6 +86,7 @@ function Root() {
   const [walletBalance, setWalletBalance] = useState<number>(0);
   const [orders, setOrders] = useState<Order[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [walletTotals, setWalletTotals] = useState({ deposited: 0, spent: 0 });
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [isFundWalletOpen, setIsFundWalletOpen] = useState(false);
   const [dataReady, setDataReady] = useState(false);
@@ -137,6 +138,7 @@ function Root() {
       if (summaryRes.status === 'fulfilled') {
         if (typeof summaryRes.value.balance === 'number') setWalletBalance(summaryRes.value.balance);
         if (Array.isArray(summaryRes.value.recentTransactions)) setTransactions(summaryRes.value.recentTransactions);
+        setWalletTotals({ deposited: Number(summaryRes.value.totalDeposited) || 0, spent: Number(summaryRes.value.totalSpent) || 0 });
       }
       if (notifsRes.status === 'fulfilled' && Array.isArray(notifsRes.value.notifications)) {
         setNotifications(notifsRes.value.notifications);
@@ -320,6 +322,8 @@ function Root() {
                 walletBalance={walletBalance}
                 orders={orders}
                 transactions={transactions}
+                totalDeposited={walletTotals.deposited}
+                totalSpent={walletTotals.spent}
                 onOpenFundWallet={() => setIsFundWalletOpen(true)}
                 onNavigate={tab => navigate(tabToPath(tab))}
               />
