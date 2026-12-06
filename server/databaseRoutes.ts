@@ -1,6 +1,7 @@
 import type { Express, Request, Response, NextFunction } from 'express';
 import { db } from './db.js';
 import { runLegacyImport, legacyDataAvailable } from './legacyImport.js';
+import { runLegacyCatalogImport, legacyCatalogAvailable } from './legacyCatalog.js';
 
 type Deps = {
   requireAdmin: (req: Request, res: Response, next: NextFunction) => void;
@@ -25,6 +26,24 @@ export function registerDatabaseRoutes(app: Express, deps: Deps) {
     try {
       const r = await runLegacyImport();
       audit(req, 'LEGACY_IMPORT', undefined, `Added ${r.users} customers, ${r.transactions} wallet entries, ${r.purchases} purchased items`);
+      res.json({ success: true, result: r });
+    } catch (e: any) {
+      res.status(502).json({ error: String(e?.message || e).replace(/mongodb(\+srv)?:\/\/\S+/gi, 'mongodb://…').slice(0, 200) });
+    }
+  });
+
+  /** Products you added on the old site (logs / tools / working pictures). */
+  app.get('/api/admin/database/legacy-catalog', requireAdmin, async (_req, res) => {
+    const s = db.databaseStatus();
+    const waiting = s.mongo.configured ? await legacyCatalogAvailable() : 0;
+    res.json({ configured: s.mongo.configured, waiting, last: (db.getSettings() as any).legacyCatalog || null });
+  });
+
+  app.post('/api/admin/database/import-legacy-catalog', requireAdmin, async (req, res) => {
+    if (!db.databaseStatus().mongo.configured) return res.status(400).json({ error: 'Add MONGODB_URI in Render first.' });
+    try {
+      const r = await runLegacyCatalogImport();
+      audit(req, 'LEGACY_CATALOG_IMPORT', undefined, `Added ${r.manualProducts} marketplace products, ${r.pictures} pictures, ${r.tools} tools`);
       res.json({ success: true, result: r });
     } catch (e: any) {
       res.status(502).json({ error: String(e?.message || e).replace(/mongodb(\+srv)?:\/\/\S+/gi, 'mongodb://…').slice(0, 200) });
