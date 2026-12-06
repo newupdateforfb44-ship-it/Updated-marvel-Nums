@@ -49,10 +49,13 @@ export const FundWalletModal: React.FC<FundWalletModalProps> = ({
   // Instant online payment (Paystack, Flutterwave, Kora, Monnify): only shown for gateways the admin switched on
   const [gateways, setGateways] = useState<{ id: string; label: string; minAmount: number }[]>([]);
   const [payingId, setPayingId] = useState<string | null>(null);
+  // The payment option the customer tapped: a gateway id, or 'bank' for manual transfer. Nothing happens until Continue.
+  const [choice, setChoice] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       loadPaymentMethods();
+      setChoice(null);
       api.getPaymentGateways().then(r => setGateways(r.gateways)).catch(() => setGateways([]));
     }
   }, [isOpen]);
@@ -227,117 +230,140 @@ export const FundWalletModal: React.FC<FundWalletModalProps> = ({
               </div>
             </div>
 
-            {gateways.length > 0 && (
-              <div className="space-y-2 pt-2">
-                <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <Zap className="w-3.5 h-3.5 text-emerald-600" /> Pay online (instant)
-                </label>
-                <p className="text-[11px] text-slate-400">Card, bank transfer or USSD on a secure checkout page. Your wallet is credited automatically, with no receipt needed.</p>
-                <div className="grid grid-cols-2 gap-2">
-                  {gateways.map(g => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      disabled={!!payingId}
-                      onClick={() => payOnline(g)}
-                      className="p-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/15 text-left transition-all disabled:opacity-60"
-                    >
-                      <div className="flex items-center gap-2">
-                        {payingId === g.id ? <RefreshCw className="w-4 h-4 animate-spin text-emerald-700" /> : <CreditCard className="w-4 h-4 text-emerald-700" />}
-                        <span className="text-sm font-bold text-slate-50">{g.label}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-400 mt-1 font-mono">Pay ₦{(Number(amount) || 0).toLocaleString()}</div>
-                    </button>
-                  ))}
-                </div>
-                {paymentMethods.length > 0 && (
-                  <div className="flex items-center gap-3 pt-2 text-[11px] text-slate-500">
-                    <span className="flex-1 h-px bg-slate-800" /> or pay by manual bank transfer <span className="flex-1 h-px bg-slate-800" />
-                  </div>
-                )}
-              </div>
-            )}
+            {/* PAYMENT METHOD: tap one, then Continue */}
+            {(() => {
+              const options: { id: string; label: string; sub: string; bank?: boolean }[] = [
+                ...gateways.map(g => ({ id: g.id, label: g.label, sub: 'Instant' })),
+                ...(paymentMethods.length > 0 ? [{ id: 'bank', label: 'Bank transfer', sub: 'Upload receipt', bank: true }] : [])
+              ];
+              const n = options.length;
+              // Layout adapts to how many options exist: 1 = full width, 2 = two columns, 3 = three columns, 4+ = two columns (a lone last one spans the row).
+              const cols = n === 1 ? 'grid-cols-1' : n === 2 ? 'grid-cols-2' : n === 3 ? 'grid-cols-3' : 'grid-cols-2';
+              const stacked = n === 3;
+              const active = choice && options.some(o => o.id === choice) ? choice : null;
 
-            {(gateways.length === 0 || paymentMethods.length > 0) && (
-            <>
-            <div className="space-y-2 pt-2">
-              <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">
-                Select Destination Account
-              </label>
-
-              {loadingMethods ? (
-                <div className="py-6 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-                  <RefreshCw className="w-4 h-4 animate-spin text-emerald-700" />
-                  <span>Loading payment channels...</span>
-                </div>
-              ) : paymentMethods.length === 0 ? (
-                <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-400 text-center">
-                  No payment accounts configured currently. Please contact support.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {paymentMethods.map(pm => {
-                    const isSelected = selectedMethod?.id === pm.id;
-                    return (
-                      <button
-                        key={pm.id}
-                        type="button"
-                        onClick={() => setSelectedMethod(pm)}
-                        className={`w-full p-3.5 rounded-2xl text-left transition-all border flex items-center justify-between ${
-                          isSelected
-                            ? 'bg-slate-950 border-emerald-500 shadow-md shadow-emerald-500/10'
-                            : 'bg-slate-950/60 hover:bg-slate-950 border-slate-800'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${
-                            isSelected ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-300'
-                          }`}>
-                            <Building2 className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <div className="text-xs font-bold text-slate-50">{pm.title}</div>
-                            <div className="text-[11px] text-slate-400 font-mono">
-                              {pm.bankName} • {pm.accountNumber}
-                            </div>
-                          </div>
-                        </div>
-
-                        <span className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                          isSelected ? 'border-emerald-500 bg-emerald-500' : 'border-slate-700'
-                        }`}>
-                          {isSelected && <Check className="w-3 h-3 text-slate-50 stroke-[3]" />}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-
-            <button
-              id="fund-wallet-continue-btn"
-              type="button"
-              onClick={() => {
-                if (!Number(amount) || Number(amount) < 100) {
-                  setErrorMsg('Minimum deposit is ₦100.');
-                  return;
-                }
-                if (!selectedMethod) {
-                  setErrorMsg('Please select a payment method.');
-                  return;
-                }
+              const onContinue = () => {
+                const num = Number(amount);
+                if (!num || num < 100) { setErrorMsg('Minimum deposit is ₦100.'); return; }
+                if (!active) { setErrorMsg('Please choose a payment method.'); return; }
                 setErrorMsg(null);
-                setStep(2);
-              }}
-              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition-all hover:scale-[1.01]"
-            >
-              <span>View Account Details & Instructions</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-            </>
-            )}
+                if (active === 'bank') {
+                  if (!selectedMethod) { setErrorMsg('Please select a destination account.'); return; }
+                  setStep(2);
+                } else {
+                  const g = gateways.find(x => x.id === active);
+                  if (g) payOnline(g);
+                }
+              };
+
+              return (
+                <>
+                  <div className="space-y-2 pt-2">
+                    <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-emerald-600" /> Choose payment method
+                    </label>
+
+                    {loadingMethods && n === 0 ? (
+                      <div className="py-6 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                        <RefreshCw className="w-4 h-4 animate-spin text-emerald-700" />
+                        <span>Loading payment methods...</span>
+                      </div>
+                    ) : n === 0 ? (
+                      <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-400 text-center">
+                        No payment methods are available right now. Please contact support.
+                      </div>
+                    ) : (
+                      <div className={`grid ${cols} gap-2`}>
+                        {options.map((o, i) => {
+                          const on = active === o.id;
+                          const spanLast = n >= 4 && n % 2 === 1 && i === n - 1;
+                          return (
+                            <button
+                              key={o.id}
+                              type="button"
+                              disabled={!!payingId}
+                              onClick={() => { setChoice(o.id); setErrorMsg(null); }}
+                              aria-pressed={on}
+                              className={`relative p-3 rounded-2xl border text-left transition-all disabled:opacity-60 ${spanLast ? 'col-span-2' : ''} ${
+                                on ? 'border-emerald-500 bg-emerald-500/15 shadow-md shadow-emerald-500/10' : 'border-slate-800 bg-slate-950/60 hover:bg-slate-950'
+                              } ${stacked ? 'flex flex-col items-center text-center gap-1.5' : n === 1 ? 'flex items-center gap-3' : ''}`}
+                            >
+                              <div className={`flex items-center gap-2 ${stacked ? 'flex-col gap-1' : ''}`}>
+                                {payingId === o.id
+                                  ? <RefreshCw className="w-4 h-4 animate-spin text-emerald-700" />
+                                  : o.bank ? <Building2 className="w-4 h-4 text-emerald-700" /> : <CreditCard className="w-4 h-4 text-emerald-700" />}
+                                <span className="text-sm font-bold text-slate-50 break-words">{o.label}</span>
+                              </div>
+                              <div className={`text-[11px] text-slate-400 ${stacked || n === 1 ? '' : 'mt-1'}`}>{o.sub}</div>
+                              {on && (
+                                <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-emerald-500 flex items-center justify-center">
+                                  <Check className="w-3 h-3 text-white stroke-[3]" />
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Destination account list only appears once Bank transfer is chosen */}
+                  {active === 'bank' && (
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Select Destination Account</label>
+                      <div className="space-y-2">
+                        {paymentMethods.map(pm => {
+                          const isSelected = selectedMethod?.id === pm.id;
+                          return (
+                            <button
+                              key={pm.id}
+                              type="button"
+                              onClick={() => setSelectedMethod(pm)}
+                              className={`w-full p-3.5 rounded-2xl text-left transition-all border flex items-center justify-between ${
+                                isSelected ? 'bg-slate-950 border-emerald-500 shadow-md shadow-emerald-500/10' : 'bg-slate-950/60 hover:bg-slate-950 border-slate-800'
+                              }`}
+                            >
+                              <div className="flex items-center gap-3">
+                                <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isSelected ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-300'}`}>
+                                  <Building2 className="w-4 h-4" />
+                                </div>
+                                <div>
+                                  <div className="text-xs font-bold text-slate-50">{pm.title}</div>
+                                  <div className="text-[11px] text-slate-400 font-mono">{pm.bankName} • {pm.accountNumber}</div>
+                                </div>
+                              </div>
+                              <span className={`w-4 h-4 rounded-full border flex items-center justify-center ${isSelected ? 'border-emerald-500 bg-emerald-500' : 'border-slate-700'}`}>
+                                {isSelected && <Check className="w-3 h-3 text-slate-50 stroke-[3]" />}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    id="fund-wallet-continue-btn"
+                    type="button"
+                    onClick={onContinue}
+                    disabled={!!payingId || n === 0}
+                    className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 disabled:opacity-50 transition-all hover:scale-[1.01]"
+                  >
+                    {payingId ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>Opening secure checkout...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Continue</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                </>
+              );
+            })()}
           </div>
         )}
 
