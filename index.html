@@ -12,6 +12,11 @@
     <meta name="apple-mobile-web-app-title" content="Marvel Nums" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="format-detection" content="telephone=no" />
+    <script>
+      // Catch the browser's install prompt as early as possible so it is never missed.
+      window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__bip = e; window.dispatchEvent(new Event('mn-bip')); });
+      window.addEventListener('appinstalled', function () { window.__bip = null; try { localStorage.setItem('mn_installed', '1'); } catch (x) {} window.dispatchEvent(new Event('mn-bip')); });
+    </script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Marvel Nums: Virtual Numbers & Instant OTP</title>
