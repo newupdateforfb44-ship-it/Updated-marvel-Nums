@@ -95,13 +95,33 @@ const Provider: React.FC<{ src: AdminMarketSource; onFeedback: Feedback }> = ({ 
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState('');
   const [edit, setEdit] = useState<{ id: string; v: string } | null>(null);
+  const [cat, setCat] = useState('');
+  const [limit, setLimit] = useState(200);
   const load = useCallback(async (refresh = false) => {
     setBusy('load');
     try { setRows((await api.admin.getMarketProviderProducts(src.id, refresh)).products); }
     catch (e: any) { onFeedback({ type: 'error', message: e.message || 'Could not load items.' }); setRows([]); } finally { setBusy(''); }
   }, [src.id, onFeedback]);
   useEffect(() => { load(); }, [load]);
-  const list = useMemo(() => (rows || []).filter(r => !q.trim() || (r.name + r.category).toLowerCase().includes(q.trim().toLowerCase())).slice(0, 300), [rows, q]);
+  const cats = useMemo(() => { const m = new Map<string, number>(); for (const r of rows || []) m.set(r.category, (m.get(r.category) || 0) + 1); return [...m].sort((a, b) => a[0].localeCompare(b[0])); }, [rows]);
+  const filtered = useMemo(() => (rows || []).filter(r => (!cat || r.category === cat) && (!q.trim() || (r.name + ' ' + r.category).toLowerCase().includes(q.trim().toLowerCase()))), [rows, q, cat]);
+  const list = filtered.slice(0, limit);
+  useEffect(() => { setLimit(200); }, [q, cat, src.id]);
+  const bulkHide = async (hidden: boolean) => {
+    try { await api.admin.setMarketHidden(src.id, filtered.map(r => r.id), hidden); onFeedback({ type: 'success', message: `${filtered.length} items ${hidden ? 'hidden' : 'shown'}.` }); load(); }
+    catch (e: any) { onFeedback({ type: 'error', message: e.message }); }
+  };
+  const bulkPrice = async () => {
+    const v = await promptDialog({ title: `Price these ${filtered.length} items`, message: 'Type your profit on top of the provider cost, in percent. For example 30 means cost + 30%. Items you priced by hand are replaced.', label: 'Profit (%)', placeholder: '30', required: true, confirmText: 'Set prices' });
+    if (!v) return; const n = Number(v);
+    if (!Number.isFinite(n)) { onFeedback({ type: 'error', message: 'Type a number.' }); return; }
+    try { await api.admin.setMarketOverrideBulk(src.id, filtered.map(r => r.id), { percent: n }); onFeedback({ type: 'success', message: `${filtered.length} items priced at cost + ${n}%.` }); load(); }
+    catch (e: any) { onFeedback({ type: 'error', message: e.message }); }
+  };
+  const bulkReset = async () => {
+    try { await api.admin.setMarketOverrideBulk(src.id, filtered.map(r => r.id), { reset: true }); onFeedback({ type: 'success', message: 'Back to automatic prices.' }); load(); }
+    catch (e: any) { onFeedback({ type: 'error', message: e.message }); }
+  };
   const toggle = async (r: AdminMarketProviderItem) => {
     try { await api.admin.setMarketHidden(src.id, [r.id], !r.hidden); setRows(rs => rs!.map(x => x.id === r.id ? { ...x, hidden: !r.hidden } : x)); }
     catch (e: any) { onFeedback({ type: 'error', message: e.message }); }
@@ -114,8 +134,18 @@ const Provider: React.FC<{ src: AdminMarketSource; onFeedback: Feedback }> = ({ 
     <div className="space-y-3">
       <div className="flex flex-col sm:flex-row gap-2">
         <div className="relative flex-1"><Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" /><input className={input + ' pl-10'} placeholder="Search items" value={q} onChange={e => setQ(e.target.value)} /></div>
+        <div className="w-full sm:w-60"><Select value={cat} onChange={setCat} title="Category" options={[{ value: '', label: `All categories (${rows?.length ?? 0})` }, ...cats.map(([c, n]) => ({ value: c, label: `${c} (${n})` }))]} className="!bg-slate-950" /></div>
         <button onClick={() => load(true)} disabled={!!busy} className={ghost}><RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} /> Refresh from provider</button>
       </div>
+      {rows && filtered.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+          <span>{filtered.length} items{cat ? ` in ${cat}` : ''}. Apply to all of them:</span>
+          <button onClick={bulkPrice} className={ghost}>Set price</button>
+          <button onClick={bulkReset} className={ghost}><Undo2 className="w-3 h-3" /> Automatic price</button>
+          <button onClick={() => bulkHide(true)} className={ghost}><EyeOff className="w-3 h-3" /> Hide</button>
+          <button onClick={() => bulkHide(false)} className={ghost}><Eye className="w-3 h-3" /> Show</button>
+        </div>
+      )}
       {rows === null ? <div className="skeleton h-40 rounded-2xl" /> : rows.length === 0 ? <div className={card + ' text-xs text-slate-400'}>No items loaded. Check the key in Settings and use Test connection.</div> : (
         <div className="rounded-2xl border border-slate-800 overflow-hidden divide-y divide-slate-800 bg-slate-900">
           {list.map(r => (
@@ -132,17 +162,50 @@ const Provider: React.FC<{ src: AdminMarketSource; onFeedback: Feedback }> = ({ 
           ))}
         </div>
       )}
-      {rows && rows.length > 300 && <p className="text-[11px] text-slate-500">Showing the first 300 matches. Use search to find others.</p>}
+      {filtered.length > limit && <button onClick={() => setLimit(l => l + 200)} className={ghost + ' w-full justify-center'}>Show more ({filtered.length - limit} left)</button>}
     </div>
   );
 };
 
+const splitItems = (text: string, mode: 'line' | 'blank') =>
+  (mode === 'blank' ? text.replace(/\r\n/g, '\n').split(/\n\s*\n/) : text.replace(/\r\n/g, '\n').split('\n')).map(x => x.trim()).filter(Boolean);
+
 const Manual: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }) => {
   const [products, setProducts] = useState<AdminManualProduct[] | null>(null);
+  const [cats, setCats] = useState<{ name: string; products: number }[]>([]);
+  const [cat, setCat] = useState('');
   const [form, setForm] = useState<{ id: string | null; name: string; description: string; category: string; price: string; costPrice: string } | null>(null);
   const [stockFor, setStockFor] = useState<AdminManualProduct | null>(null);
-  const load = useCallback(async () => { try { setProducts((await api.admin.getManualProducts()).products); } catch (e: any) { onFeedback({ type: 'error', message: e.message }); setProducts([]); } }, [onFeedback]);
+  const [panel, setPanel] = useState<'' | 'add' | 'bulk'>('');
+  const [busy, setBusy] = useState(false);
+  const [add, setAdd] = useState({ name: '', price: '', costPrice: '', description: '', text: '', mode: 'line' as 'line' | 'blank' });
+  const [bulkText, setBulkText] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const [p, c] = await Promise.all([api.admin.getManualProducts(), api.admin.getManualCategories()]);
+      setProducts(p.products); setCats(c.categories);
+    } catch (e: any) { onFeedback({ type: 'error', message: e.message }); setProducts([]); }
+  }, [onFeedback]);
   useEffect(() => { load(); }, [load]);
+
+  const newCategory = async () => {
+    const name = await promptDialog({ title: 'New category', message: 'Customers will see this as a section in the marketplace once it has products.', label: 'Category name', placeholder: 'e.g. Facebook accounts', required: true, confirmText: 'Create' });
+    if (!name) return;
+    try { await api.admin.addManualCategory(name.trim()); setCat(name.trim()); load(); onFeedback({ type: 'success', message: 'Category created. Now add products to it.' }); }
+    catch (e: any) { onFeedback({ type: 'error', message: e.message }); }
+  };
+  const renameCategory = async () => {
+    const to = await promptDialog({ title: `Rename "${cat}"`, label: 'New name', placeholder: cat, required: true, confirmText: 'Rename' });
+    if (!to || to.trim() === cat) return;
+    try { await api.admin.renameManualCategory(cat, to.trim()); setCat(to.trim()); load(); onFeedback({ type: 'success', message: 'Renamed.' }); }
+    catch (e: any) { onFeedback({ type: 'error', message: e.message }); }
+  };
+  const deleteCategory = async () => {
+    if (!(await confirmDialog({ title: `Delete category "${cat}"?`, message: 'Only empty categories can be deleted.', confirmText: 'Delete', tone: 'danger' }))) return;
+    try { await api.admin.deleteManualCategory(cat); setCat(''); load(); } catch (e: any) { onFeedback({ type: 'error', message: e.message }); }
+  };
+
   const save = async () => {
     if (!form) return;
     try { await api.admin.saveManualProduct(form.id, { name: form.name, description: form.description, category: form.category, price: Number(form.price), costPrice: Number(form.costPrice || 0) }); setForm(null); load(); onFeedback({ type: 'success', message: 'Saved.' }); }
@@ -154,15 +217,87 @@ const Manual: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }) => {
   };
   const toggle = async (p: AdminManualProduct) => { try { await api.admin.saveManualProduct(p.id, { isActive: !p.isActive }); load(); } catch (e: any) { onFeedback({ type: 'error', message: e.message }); } };
 
+  const targetCat = cat || 'Other';
+  const submitAdd = async () => {
+    const items = splitItems(add.text, add.mode);
+    setBusy(true);
+    try {
+      const r = await api.admin.importManualProducts(targetCat, [{ name: add.name, price: Number(add.price), costPrice: Number(add.costPrice || 0), description: add.description, items }]);
+      onFeedback({ type: 'success', message: `${r.products ? 'Product created' : 'Product updated'} with ${r.items} account(s) in stock.` });
+      setAdd({ name: '', price: '', costPrice: '', description: '', text: '', mode: 'line' }); setPanel(''); load();
+    } catch (e: any) { onFeedback({ type: 'error', message: e.message }); } finally { setBusy(false); }
+  };
+  const submitBulk = async () => {
+    const groups = new Map<string, { name: string; price: number; items: string[] }>();
+    const bad: number[] = [];
+    bulkText.replace(/\r\n/g, '\n').split('\n').forEach((line, i) => {
+      if (!line.trim()) return;
+      const parts = line.split('|'); const name = (parts[0] || '').trim(); const price = Number((parts[1] || '').replace(/[₦,\s]/g, '')); const content = parts.slice(2).join('|').trim();
+      if (!name || !Number.isFinite(price) || price <= 0 || !content) { bad.push(i + 1); return; }
+      const k = name.toLowerCase() + '|' + price; const g = groups.get(k) || { name, price, items: [] }; g.items.push(content); groups.set(k, g);
+    });
+    if (bad.length) { onFeedback({ type: 'error', message: `Line ${bad.slice(0, 5).join(', ')} is not in the form: Name | Price | Account details.` }); return; }
+    if (!groups.size) { onFeedback({ type: 'error', message: 'Paste at least one line.' }); return; }
+    setBusy(true);
+    try {
+      const r = await api.admin.importManualProducts(targetCat, [...groups.values()]);
+      onFeedback({ type: 'success', message: `${r.products} new product(s) and ${r.items} account(s) added to ${targetCat}.` });
+      setBulkText(''); setPanel(''); load();
+    } catch (e: any) { onFeedback({ type: 'error', message: e.message }); } finally { setBusy(false); }
+  };
+
   if (stockFor) return <Stock product={stockFor} onBack={() => { setStockFor(null); load(); }} onFeedback={onFeedback} />;
+  const shown = (products || []).filter(p => !cat || p.category === cat);
+  const current = cats.find(c => c.name === cat);
   return (
     <div className="space-y-3">
-      <div className="flex justify-between items-center"><p className="text-xs text-slate-400">Accounts you stock yourself. Customers see them under the section named "Our Stock" (you can rename it in Settings).</p><button onClick={() => setForm({ id: null, name: '', description: '', category: '', price: '', costPrice: '' })} className={primary}><Plus className="w-3.5 h-3.5" /> New product</button></div>
+      <p className="text-xs text-slate-400">Accounts you stock yourself. Create a category, then add products and their accounts into it. Customers see them under the section named "Our Stock" (you can rename it in Settings).</p>
+
+      <div className="flex flex-wrap gap-2 items-center">
+        <button onClick={() => setCat('')} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${!cat ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'}`}>All ({products?.length ?? 0})</button>
+        {cats.map(c => (
+          <button key={c.name} onClick={() => setCat(c.name)} className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${cat === c.name ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'}`}>{c.name} <span className="opacity-70">({c.products})</span></button>
+        ))}
+        <button onClick={newCategory} className={ghost}><Plus className="w-3.5 h-3.5" /> New category</button>
+      </div>
+
+      <div className="flex flex-wrap gap-2 items-center">
+        <button onClick={() => setPanel(panel === 'add' ? '' : 'add')} className={primary}><Plus className="w-3.5 h-3.5" /> Add product with accounts</button>
+        <button onClick={() => setPanel(panel === 'bulk' ? '' : 'bulk')} className={ghost}><PackageCheck className="w-3.5 h-3.5" /> Bulk add many products</button>
+        <button onClick={() => setForm({ id: null, name: '', description: '', category: cat, price: '', costPrice: '' })} className={ghost}>Empty product</button>
+        {cat && <><button onClick={renameCategory} className={ghost}>Rename category</button>{current && current.products === 0 && <button onClick={deleteCategory} className={ghost + ' text-rose-600'}><Trash2 className="w-3.5 h-3.5" /> Delete category</button>}</>}
+      </div>
+      {!cat && panel && <p className="text-[11px] text-amber-700">No category chosen, so these will go into "Other". Tap a category above first to put them in it.</p>}
+
+      {panel === 'add' && (
+        <div className={card + ' space-y-3'}>
+          <div className="text-sm font-extrabold text-slate-50">New product in "{targetCat}"</div>
+          <div className="grid sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-3"><span className={label}>Product name</span><input className={input} placeholder="e.g. Facebook 2016 aged" value={add.name} onChange={e => setAdd({ ...add, name: e.target.value })} /></div>
+            <div><span className={label}>Selling price each (₦)</span><input className={input} inputMode="decimal" value={add.price} onChange={e => setAdd({ ...add, price: e.target.value })} /></div>
+            <div><span className={label}>Cost each (₦, optional)</span><input className={input} inputMode="decimal" value={add.costPrice} onChange={e => setAdd({ ...add, costPrice: e.target.value })} /></div>
+            <div><span className={label}>How the accounts are written</span><Select value={add.mode} onChange={v => setAdd({ ...add, mode: v })} options={[{ value: 'line', label: 'One account per line' }, { value: 'blank', label: 'Separated by a blank line' }]} className="!bg-slate-950" /></div>
+            <div className="sm:col-span-3"><span className={label}>Description (optional)</span><input className={input} value={add.description} onChange={e => setAdd({ ...add, description: e.target.value })} /></div>
+            <div className="sm:col-span-3"><span className={label}>Accounts / credentials ({splitItems(add.text, add.mode).length} found)</span><textarea className={input + ' font-mono'} rows={6} placeholder="Paste all the accounts here" value={add.text} onChange={e => setAdd({ ...add, text: e.target.value })} /></div>
+          </div>
+          <div className="flex gap-2"><button onClick={submitAdd} disabled={busy || !add.name.trim() || !(Number(add.price) > 0)} className={primary}>{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Save product and accounts</button><button onClick={() => setPanel('')} className={ghost}>Cancel</button></div>
+        </div>
+      )}
+
+      {panel === 'bulk' && (
+        <div className={card + ' space-y-3'}>
+          <div className="text-sm font-extrabold text-slate-50">Bulk add to "{targetCat}"</div>
+          <p className="text-[11px] text-slate-400">One account per line, written as <b className="text-slate-200">Product name | Price | Account details</b>. Lines with the same name and price go into the same product. Products that already exist just get more stock.</p>
+          <textarea className={input + ' font-mono'} rows={8} placeholder={'Facebook 2016 | 1500 | user1@mail.com:pass1\nFacebook 2016 | 1500 | user2@mail.com:pass2\nInstagram aged | 2500 | insta1:pass'} value={bulkText} onChange={e => setBulkText(e.target.value)} />
+          <div className="flex gap-2"><button onClick={submitBulk} disabled={busy || !bulkText.trim()} className={primary}>{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PackageCheck className="w-3.5 h-3.5" />} Add all</button><button onClick={() => setPanel('')} className={ghost}>Cancel</button></div>
+        </div>
+      )}
+
       {form && (
         <div className={card + ' space-y-3'}>
           <div className="grid sm:grid-cols-2 gap-3">
             <div><span className={label}>Name</span><input className={input} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
-            <div><span className={label}>Category</span><input className={input} placeholder="e.g. Facebook accounts" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} /></div>
+            <div><span className={label}>Category</span><input className={input} list="mn-manual-cats" placeholder="e.g. Facebook accounts" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} /><datalist id="mn-manual-cats">{cats.map(c => <option key={c.name} value={c.name} />)}</datalist></div>
             <div><span className={label}>Selling price each (₦)</span><input className={input} inputMode="decimal" value={form.price} onChange={e => setForm({ ...form, price: e.target.value })} /></div>
             <div><span className={label}>What it cost you each (₦)</span><input className={input} inputMode="decimal" value={form.costPrice} onChange={e => setForm({ ...form, costPrice: e.target.value })} /></div>
             <div className="sm:col-span-2"><span className={label}>Description (optional)</span><textarea className={input} rows={2} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></div>
@@ -170,9 +305,10 @@ const Manual: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }) => {
           <div className="flex gap-2"><button onClick={save} className={primary}><Save className="w-3.5 h-3.5" /> Save</button><button onClick={() => setForm(null)} className={ghost}>Cancel</button></div>
         </div>
       )}
-      {products === null ? <div className="skeleton h-32 rounded-2xl" /> : products.length === 0 ? <div className={card + ' text-xs text-slate-400'}>No products yet. Create one, then add accounts to it.</div> : (
+
+      {products === null ? <div className="skeleton h-32 rounded-2xl" /> : shown.length === 0 ? <div className={card + ' text-xs text-slate-400'}>{cat ? `No products in ${cat} yet. Use "Add product with accounts".` : 'No products yet. Create a category, then add products and their accounts.'}</div> : (
         <div className="rounded-2xl border border-slate-800 overflow-hidden divide-y divide-slate-800 bg-slate-900">
-          {products.map(p => (
+          {shown.map(p => (
             <div key={p.id} className={`p-3 flex flex-wrap items-center gap-3 ${p.isActive ? '' : 'opacity-50'}`}>
               <div className="flex-1 min-w-[180px]"><div className="text-xs font-bold text-slate-50">{p.name}</div><div className="text-[11px] text-slate-500">{p.category} • {money(p.price)} each • cost {money(p.costPrice)}</div></div>
               <div className="text-[11px] text-slate-400"><b className="text-slate-50">{p.stock}</b> in stock • {p.sold} sold</div>

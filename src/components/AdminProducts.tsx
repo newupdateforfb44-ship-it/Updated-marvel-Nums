@@ -95,10 +95,15 @@ export const AdminProducts: React.FC<{ category: ShopCategory; onFeedback: Feedb
   };
 
   const remove = async (p: AdminProduct) => {
-    if (!(await confirmDialog({ title: p.sold > 0 ? `Hide "${p.name}"?` : `Delete "${p.name}"?`, message: p.sold > 0 ? 'It already has buyers, so it will be hidden from the shop. Buyers keep their access.' : 'This cannot be undone.', confirmText: p.sold > 0 ? 'Hide' : 'Delete', tone: 'danger' }))) return;
+    const hasBuyers = p.sold > 0;
+    if (!(await confirmDialog({
+      title: `Delete "${p.name}" for good?`,
+      message: hasBuyers ? `It will be removed completely. The ${p.sold} customer(s) who bought it keep their access details and order history.` : 'It will be removed completely. This cannot be undone.',
+      confirmText: 'Delete', tone: 'danger'
+    }))) return;
     try {
-      const r = await api.admin.deleteShopProduct(p.id);
-      onFeedback({ type: 'success', message: r.hidden ? `"${p.name}" was hidden because it has buyers.` : `"${p.name}" deleted.` });
+      await api.admin.deleteShopProduct(p.id, true);
+      onFeedback({ type: 'success', message: `"${p.name}" deleted.` });
       load();
     } catch (e: any) { onFeedback({ type: 'error', message: e.message }); }
   };

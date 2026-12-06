@@ -105,6 +105,8 @@ const Services: React.FC<{ server: AdminBoostServer; reload: () => void; onFeedb
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
   const [busy, setBusy] = useState(false);
+  const [edit, setEdit] = useState<{ id: string; v: string } | null>(null);
+  const [limit, setLimit] = useState(150);
 
   const load = useCallback(async (refresh = false) => {
     setBusy(true);
@@ -115,7 +117,20 @@ const Services: React.FC<{ server: AdminBoostServer; reload: () => void; onFeedb
   useEffect(() => { load(); }, [load]);
 
   const cats = useMemo(() => [...new Set((list || []).map(s => s.category))].sort(), [list]);
-  const shown = useMemo(() => (list || []).filter(s => (!cat || s.category === cat) && (!q || s.name.toLowerCase().includes(q.toLowerCase()) || s.id === q)).slice(0, 150), [list, q, cat]);
+  const shown = useMemo(() => (list || []).filter(s => (!cat || s.category === cat) && (!q || s.name.toLowerCase().includes(q.toLowerCase()) || s.id === q)), [list, q, cat]);
+  const visible = shown.slice(0, limit);
+  useEffect(() => { setLimit(150); }, [q, cat, server.id]);
+
+  const setPrice = async (ids: string[], opts: { price?: number | null; percent?: number }, ok: string) => {
+    try { await api.admin.setBoostOverride(server.id, ids, opts); onFeedback({ type: 'success', message: ok }); setEdit(null); load(); reload(); }
+    catch (e: any) { onFeedback({ type: 'error', message: e.message || 'Could not save the price.' }); }
+  };
+  const bulkPercent = async () => {
+    const v = await promptDialog({ title: `Price these ${shown.length} services`, message: 'Type your profit on top of the provider cost, in percent. For example 30 means cost + 30%. Services you set by hand are replaced.', label: 'Profit (%)', placeholder: '30', required: true, confirmText: 'Set prices' });
+    if (!v) return; const n = Number(v);
+    if (!Number.isFinite(n)) { onFeedback({ type: 'error', message: 'Type a number.' }); return; }
+    setPrice(shown.map(x => x.id), { percent: n }, `${shown.length} services priced at cost + ${n}%.`);
+  };
 
   const setHidden = async (ids: string[], hidden: boolean) => {
     try {
@@ -141,22 +156,32 @@ const Services: React.FC<{ server: AdminBoostServer; reload: () => void; onFeedb
             <button onClick={() => setHidden(orderable.map(s => s.id), true)} className={ghost}><EyeOff className="w-3 h-3" /> Hide these {orderable.length}</button>
             <button onClick={() => setHidden(orderable.map(s => s.id), false)} className={ghost}><Eye className="w-3 h-3" /> Show these {orderable.length}</button>
           </>}
+          {shown.length > 0 && <>
+            <button onClick={bulkPercent} className={ghost}>Set price for these {shown.length}</button>
+            <button onClick={() => setPrice(shown.map(x => x.id), { price: null }, 'Back to automatic prices.')} className={ghost}><Undo2 className="w-3 h-3" /> Automatic prices</button>
+          </>}
         </div>
       )}
       {list === null ? <div className="skeleton h-40 rounded-2xl" /> : (
         <div className={card + ' !p-0 overflow-hidden'}>
           <div className="divide-y divide-slate-800 max-h-[32rem] overflow-y-auto">
-            {shown.map(s => (
+            {visible.map(s => (
               <div key={s.id} className={`px-4 py-3 flex items-center gap-3 text-xs ${s.hidden || !s.orderable ? 'opacity-55' : ''}`}>
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold text-slate-50 leading-snug">#{s.id} {s.name}</div>
                   <div className="text-[10px] text-slate-500 mt-0.5">{s.category} • Min {s.min.toLocaleString()} • Max {s.max.toLocaleString()} • provider ${s.rate}/1000 • sells {money(s.per1000)}/1000{s.refill ? ' • refill' : ''}{s.cancel ? ' • cancel' : ''}</div>
                   {!s.orderable && <div className="text-[10px] text-amber-700 font-bold mt-0.5">Type “{s.type}” needs extra details, so customers cannot order it</div>}
                 </div>
+                {s.orderable && (edit?.id === s.id ? (
+                  <form onSubmit={e => { e.preventDefault(); setPrice([s.id], { price: edit.v.trim() ? Number(edit.v) : null }, edit.v.trim() ? 'Price saved.' : 'Back to automatic price.'); }} className="flex gap-1.5 shrink-0"><input autoFocus className={input + ' !w-24 !py-1.5'} inputMode="decimal" placeholder="auto" value={edit.v} onChange={e => setEdit({ id: s.id, v: e.target.value })} /><button className={primary + ' !py-1.5'}>Save</button></form>
+                ) : (
+                  <button onClick={() => setEdit({ id: s.id, v: s.override ? String(s.override) : '' })} className="text-[11px] font-mono font-bold text-emerald-700 hover:underline shrink-0">{money(s.per1000)}/1000{s.override ? ' (set)' : ''}</button>
+                ))}
                 {s.orderable && <button onClick={() => setHidden([s.id], !s.hidden)} className={ghost}>{s.hidden ? <><Eye className="w-3 h-3" /> Show</> : <><EyeOff className="w-3 h-3" /> Hide</>}</button>}
               </div>
             ))}
             {shown.length === 0 && <div className="p-8 text-center text-xs text-slate-500">No services match.</div>}
+            {shown.length > limit && <button onClick={() => setLimit(l => l + 150)} className="w-full p-3 text-xs font-bold text-emerald-700 hover:bg-slate-800">Show more ({shown.length - limit} left)</button>}
           </div>
         </div>
       )}

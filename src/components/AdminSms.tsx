@@ -19,6 +19,16 @@ export const AdminSms: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }) => 
   const [saving, setSaving] = useState(false);
   const [ov, setOv] = useState({ kind: 'num', name: '', country: '', price: '' });
   const [domains, setDomains] = useState(''); const [sites, setSites] = useState('');
+  // Browse the provider's catalogue: server -> country -> every service with its price
+  const [br, setBr] = useState<{ servers: { server_number: number; name: string }[] | null; server: string; countries: { id: string; name: string }[] | null; country: string; services: any[] | null; q: string; loading: boolean; edit: { id: string; v: string } | null; limit: number }>({ servers: null, server: '', countries: null, country: '', services: null, q: '', loading: false, edit: null, limit: 100 });
+  const browse = async (patch: Partial<typeof br>) => {
+    const next = { ...br, ...patch }; setBr({ ...next, loading: true });
+    try {
+      if (!next.server) { const r = await api.admin.smsBrowse(); setBr({ ...next, servers: r.servers || [], loading: false }); }
+      else if (!next.country) { const r = await api.admin.smsBrowse(Number(next.server)); setBr({ ...next, countries: r.countries || [], services: null, loading: false }); }
+      else { const r = await api.admin.smsBrowse(Number(next.server), next.country); setBr({ ...next, services: r.services || [], limit: 100, loading: false }); }
+    } catch (e: any) { onFeedback({ type: 'error', message: e.message || 'Could not load the provider list.' }); setBr({ ...next, loading: false }); }
+  };
 
   const load = async () => {
     try {
@@ -89,6 +99,49 @@ export const AdminSms: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }) => 
         {(c.overrides || []).map((o: any, i: number) => (
           <div key={i} className="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200"><span className="truncate">{o.kind} · {o.name}{o.country ? ` · ${o.country}` : ''}</span><span className="flex items-center gap-3 shrink-0"><b className="font-mono text-emerald-700">{money(o.price)}</b><button onClick={() => save({ overrides: c.overrides.filter((_: any, j: number) => j !== i) }, 'Removed.')} className="text-rose-600 font-bold">Remove</button></span></div>
         ))}
+      </div>
+
+      <div className={card + ' space-y-3'}>
+        <div className="text-sm font-bold text-slate-50">Browse services and set prices</div>
+        <p className="text-[11px] text-slate-500">Pick a server and a country, search any app, and set an exact price for it. Prices you set here show up in the list above.</p>
+        {br.servers === null ? (
+          <button onClick={() => browse({})} disabled={br.loading || !c.configured} className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold disabled:opacity-50 inline-flex items-center gap-1.5">{br.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Load provider list</button>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid sm:grid-cols-2 gap-2">
+              <Select value={br.server} onChange={v => browse({ server: v, country: '', countries: null, services: null })} title="Server" className="!bg-slate-950" options={[{ value: '', label: 'Choose a server' }, ...br.servers.map(x => ({ value: String(x.server_number), label: x.name }))]} />
+              {br.countries && <Select value={br.country} onChange={v => browse({ country: v, services: null })} title="Country" className="!bg-slate-950" options={[{ value: '', label: 'Choose a country' }, ...br.countries.map(x => ({ value: String(x.id), label: x.name }))]} />}
+            </div>
+            {br.loading && <div className="skeleton h-16 rounded-xl" />}
+            {br.services && (() => {
+              const list = br.services.filter(x => !br.q.trim() || String(x.name).toLowerCase().includes(br.q.trim().toLowerCase()));
+              const setFixed = async (name: string, price: number | null) => {
+                const rest = (c.overrides || []).filter((o: any) => !(o.kind === 'num' && String(o.name).toLowerCase() === name.toLowerCase() && String(o.country || '') === br.country));
+                const ok = await save({ overrides: price ? [...rest, { kind: 'num', name, country: br.country, price }] : rest }, price ? 'Price saved.' : 'Back to automatic price.');
+                if (ok) { setBr(b => ({ ...b, edit: null })); browse({}); }
+              };
+              return (
+                <>
+                  <input className={input} placeholder="Search apps (WhatsApp, Telegram...)" value={br.q} onChange={e => setBr({ ...br, q: e.target.value })} />
+                  <div className="text-[11px] text-slate-500">{list.length} services</div>
+                  <div className="rounded-xl border border-slate-800 divide-y divide-slate-800 bg-slate-950 max-h-[28rem] overflow-y-auto">
+                    {list.slice(0, br.limit).map(x => (
+                      <div key={x.id} className="p-3 flex flex-wrap items-center gap-2 text-xs">
+                        <div className="flex-1 min-w-[140px]"><div className="font-bold text-slate-50">{x.name}</div><div className="text-[10px] text-slate-500">cost {money(x.costNgn)}</div></div>
+                        {br.edit?.id === x.id ? (
+                          <form onSubmit={e => { e.preventDefault(); setFixed(x.name, Number(br.edit!.v) > 0 ? Number(br.edit!.v) : null); }} className="flex gap-1.5"><input autoFocus className={input + ' !w-24 !py-1.5'} inputMode="decimal" placeholder="auto" value={br.edit.v} onChange={e => setBr({ ...br, edit: { id: x.id, v: e.target.value } })} /><button className="px-3 rounded-xl bg-emerald-500 text-white text-xs font-bold">Save</button></form>
+                        ) : (
+                          <button onClick={() => setBr({ ...br, edit: { id: x.id, v: x.override ? String(x.sellPrice) : '' } })} className="font-mono font-bold text-emerald-700 hover:underline">sell {money(x.sellPrice)}{x.override ? ' (set)' : ''}</button>
+                        )}
+                      </div>
+                    ))}
+                    {list.length > br.limit && <button onClick={() => setBr({ ...br, limit: br.limit + 100 })} className="w-full p-3 text-xs font-bold text-emerald-700 hover:bg-slate-800">Show more ({list.length - br.limit} left)</button>}
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        )}
       </div>
 
       <div className={card + ' space-y-3'}>
