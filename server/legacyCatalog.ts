@@ -14,7 +14,9 @@ import { mongoLegacyCount, mongoLegacyDocs } from './mongo.js';
  */
 export interface LegacyCatalogResult {
   manualProducts: number; manualStock: number; pictures: number; tools: number;
-  soldOut: number; alreadyHere: number; at: number;
+  soldOut: number; alreadyHere: number; needsDetails: number; at: number;
+  /** items that were not brought over, with the reason (first 60) */
+  skipped: { title: string; category: string; reason: string }[];
   /** old category -> where it went, so you can check the sorting */
   routes: { category: string; to: string; count: number }[];
 }
@@ -70,7 +72,8 @@ export async function runLegacyCatalogImport(pictureCategories?: string[]): Prom
   running = true;
   try {
     const now = Date.now();
-    const r: LegacyCatalogResult = { manualProducts: 0, manualStock: 0, pictures: 0, tools: 0, soldOut: 0, alreadyHere: 0, at: now, routes: [] };
+    const r: LegacyCatalogResult = { manualProducts: 0, manualStock: 0, pictures: 0, tools: 0, soldOut: 0, alreadyHere: 0, needsDetails: 0, at: now, routes: [], skipped: [] };
+    const skip = (title: string, category: string, reason: string) => { if (r.skipped.length < 60) r.skipped.push({ title: title.slice(0, 80), category, reason }); };
     const saved = (db.getSettings() as any).legacyPictureCategories as string[] | undefined;
     const chosen = Array.isArray(pictureCategories) ? pictureCategories : Array.isArray(saved) ? saved : null;
     const explicit = chosen ? chosen.map(x => String(x).trim().toLowerCase()) : null;
@@ -98,7 +101,7 @@ export async function runLegacyCatalogImport(pictureCategories?: string[]): Prom
       // ---------- folder in a working-picture category: every unsold account becomes its own Pictures item
       if (folder && toPictures) {
         const free = (l.subAccounts as any[]).filter(sa => !sa.sold && delivery(sa));
-        if (!free.length) { r.soldOut++; continue; }
+        if (!free.length) { r.soldOut++; skip(title, category, `Folder has no unsold account with login details (${(l.subAccounts as any[]).length} accounts, ${(l.subAccounts as any[]).filter(sa => sa.sold).length} sold)`); continue; }
         const tutL = l.tutorial || {};
         let made = 0;
         for (const sa of free) {
@@ -121,7 +124,7 @@ export async function runLegacyCatalogImport(pictureCategories?: string[]): Prom
       // ---------- folder: one stock item per unsold account, grouped by price -> Marketplace
       if (folder) {
         const free = (l.subAccounts as any[]).filter(sa => !sa.sold && delivery(sa));
-        if (!free.length) { r.soldOut++; continue; }
+        if (!free.length) { r.soldOut++; skip(title, category, `Folder has no unsold account with login details (${(l.subAccounts as any[]).length} accounts, ${(l.subAccounts as any[]).filter(sa => sa.sold).length} sold)`); continue; }
         const byPrice = new Map<number, any[]>();
         for (const sa of free) { const p = num(sa.price); (byPrice.get(p) || byPrice.set(p, []).get(p)!).push(sa); }
         const multi = byPrice.size > 1;
@@ -146,10 +149,11 @@ export async function runLegacyCatalogImport(pictureCategories?: string[]): Prom
       const content = delivery(l);
       const limit = kind === 'tool' ? num(l.toolQty) : num(l.maxPurchases);   // 0 = unlimited on the old site
       const left = limit > 0 ? limit - num(l.soldCount) : Infinity;
-      if (left <= 0) { r.soldOut++; continue; }
-      if (!content) { r.soldOut++; continue; }                                  // nothing to deliver, so nothing to sell
+      if (left <= 0) { r.soldOut++; skip(title, category, `Sold out on the old site (${num(l.soldCount)} of ${limit} sold)`); continue; }
 
       const toShop = kind === 'tool' || toPictures;
+      // Nothing to deliver: in the shops it is brought over switched OFF so you can add the details and switch it on; Marketplace cannot hold an empty item.
+      if (!content && !toShop) { r.soldOut++; skip(title, category, 'No login details, link or file on the item'); continue; }
 
       if (toShop) {
         const pid = `prd_old_${oid}`;
@@ -161,8 +165,9 @@ export async function runLegacyCatalogImport(pictureCategories?: string[]): Prom
         const p: Product = {
           id: pid, category: cat, name: title.slice(0, 160), description: clean(l.description).slice(0, 1000),
           logoUrl: absUrl(l.picture), price, stockMode: Number.isFinite(left) ? 'limited' : 'unlimited', stockLimit: Number.isFinite(left) ? left : 0,
-          credentials: content, tutorialUrl, tutorialNote, isActive: active, sortOrder: sort++, createdAt: created, updatedAt: now
+          credentials: content, tutorialUrl, tutorialNote, isActive: active && !!content, sortOrder: sort++, createdAt: created, updatedAt: now
         };
+        if (!content) { r.needsDetails++; skip(title, category, 'Brought over switched OFF: it has no login details, link or file. Add them in Admin → Products, then switch it on'); }
         db.addProduct(p);
         if (cat === 'picture') r.pictures++; else r.tools++;
         route(category, cat === 'picture' ? 'Pictures' : 'Tools');
