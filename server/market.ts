@@ -387,8 +387,10 @@ export function registerMarketRoutes(app: Express, deps: Deps) {
     } catch (e: any) { res.json({ ok: false, error: e.message || 'Failed', status: e.status || 0 }); }
   });
 
-  app.get('/api/admin/market/:source/products', requireAdmin, async (req, res) => {
-    const id = sourceOr404(req, res); if (!id || isManual(id)) return res.status(400).json({ error: 'Use the manual stock section for your own products.' });
+  app.get('/api/admin/market/:source/products', requireAdmin, async (req, res, next) => {
+    // Your own stock ("manual") has its own list further down: let that route answer instead of this provider one.
+    if (isManual(String(req.params.source))) return next();
+    const id = sourceOr404(req, res); if (!id) return;
     try {
       const cfg = sourceConfig(id); const hidden = new Set(cfg.hidden);
       const list = req.query.refresh === '1' ? await refreshInBackground(id) : await getSavedCatalog(id);
