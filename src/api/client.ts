@@ -427,6 +427,13 @@ export const api = {
     async saveBoostSettings(server: string, data: Record<string, unknown>) { return request<{ success: boolean }>(`/admin/boost/${server}/settings`, { method: 'PUT', body: JSON.stringify(data) }); },
     async getBoostBalance(server: string) { return request<{ balance: string; currency: string }>(`/admin/boost/${server}/balance`); },
     async getBoostServicesAdmin(server: string, refresh = false) { return request<{ services: AdminBoostService[] }>(`/admin/boost/${server}/services${refresh ? '?refresh=1' : ''}`); },
+    async setBoostOverride(server: string, ids: string[], opts: { price?: number | null; percent?: number }) { return request<{ success: boolean }>(`/admin/boost/${server}/override`, { method: 'POST', body: JSON.stringify({ ids, ...opts }) }); },
+    async setMarketOverrideBulk(source: string, ids: string[], opts: { price?: number; percent?: number; reset?: boolean }) { return request<{ success: boolean }>(`/admin/market/${source}/override-bulk`, { method: 'POST', body: JSON.stringify({ ids, ...opts }) }); },
+    async getManualCategories() { return request<{ categories: { name: string; products: number }[] }>('/admin/market/manual/categories'); },
+    async addManualCategory(name: string) { return request<{ success: boolean }>('/admin/market/manual/categories', { method: 'POST', body: JSON.stringify({ name }) }); },
+    async renameManualCategory(from: string, to: string) { return request<{ success: boolean }>('/admin/market/manual/categories', { method: 'PUT', body: JSON.stringify({ from, to }) }); },
+    async deleteManualCategory(name: string) { return request<{ success: boolean }>(`/admin/market/manual/categories?name=${encodeURIComponent(name)}`, { method: 'DELETE' }); },
+    async importManualProducts(category: string, rows: { name: string; price: number; costPrice?: number; description?: string; items: string[] }[]) { return request<{ success: boolean; products: number; items: number }>('/admin/market/manual/import', { method: 'POST', body: JSON.stringify({ category, rows }) }); },
     async setBoostHidden(server: string, ids: string[], hidden: boolean) { return request<{ success: boolean; hiddenCount: number }>(`/admin/boost/${server}/hidden`, { method: 'POST', body: JSON.stringify({ ids, hidden }) }); },
     async getBoostOrdersAdmin(search = '', status = '') { return request<{ orders: AdminBoostOrder[]; serverNames: Record<string, string> }>(`/admin/boost/orders?search=${encodeURIComponent(search)}&status=${status}`); },
     async syncBoostOrders() { return request<{ success: boolean; changed: number }>('/admin/boost/sync', { method: 'POST' }); },
@@ -437,8 +444,8 @@ export const api = {
     async saveShopProduct(id: string | null, data: Partial<AdminProduct>) {
       return request<{ success: boolean; product: AdminProduct }>(id ? `/admin/products/${id}` : '/admin/products', { method: id ? 'PUT' : 'POST', body: JSON.stringify(data) });
     },
-    async deleteShopProduct(id: string) {
-      return request<{ success: boolean; hidden: boolean }>(`/admin/products/${id}`, { method: 'DELETE' });
+    async deleteShopProduct(id: string, permanent = false) {
+      return request<{ success: boolean; hidden: boolean }>(`/admin/products/${id}${permanent ? '?permanent=1' : ''}`, { method: 'DELETE' });
     },
     async uploadProductLogo(dataUrl: string) {
       return request<{ url: string }>('/admin/products/logo', { method: 'POST', body: JSON.stringify({ dataUrl }) });
