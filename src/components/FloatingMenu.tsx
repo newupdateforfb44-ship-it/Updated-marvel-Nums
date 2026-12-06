@@ -76,7 +76,7 @@ export const FloatingMenu: React.FC<FloatingMenuProps> = ({ onOpenFundWallet, ac
           aria-hidden="true"
         />
       )}
-      <div ref={ref} className="fixed right-4 sm:right-6 bottom-24 lg:bottom-6 z-40 w-14 h-14">
+      <div ref={ref} className="fixed right-4 sm:right-6 bottom-[8.75rem] lg:bottom-6 z-40 w-14 h-14">
         {items.map((item, i) => {
           const { x, y } = place(i);
           return (
@@ -109,7 +109,7 @@ export const FloatingMenu: React.FC<FloatingMenuProps> = ({ onOpenFundWallet, ac
                   <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-amber-400 text-slate-50 text-[11px] font-bold flex items-center justify-center ring-2 ring-slate-900">{item.badge}</span>
                 ) : null}
               </button>
-              <span className="mt-1 px-2 py-0.5 rounded-full bg-slate-50 text-white text-[10px] font-semibold whitespace-nowrap shadow">{item.title}</span>
+              <span className="relative z-10 mt-1 px-2 py-0.5 rounded-full bg-slate-50 text-white text-[10px] font-semibold whitespace-nowrap shadow">{item.title}</span>
             </div>
           );
         })}

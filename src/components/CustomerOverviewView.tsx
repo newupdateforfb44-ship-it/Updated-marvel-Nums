@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Wallet,
   PhoneCall,
@@ -12,7 +12,10 @@ import {
   Check,
   Copy,
   ExternalLink,
-  Plus
+  Plus,
+  Eye,
+  EyeOff,
+  TrendingUp
 } from 'lucide-react';
 import { AnimatedNumber } from './ui/AnimatedNumber';
 import { AnnouncementsStrip } from './WelcomePopup';
@@ -23,6 +26,8 @@ interface CustomerOverviewViewProps {
   walletBalance: number;
   orders: Order[];
   transactions: Transaction[];
+  totalDeposited?: number;
+  totalSpent?: number;
   onOpenFundWallet: () => void;
   onNavigate: (tab: string) => void;
 }
@@ -32,11 +37,17 @@ export const CustomerOverviewView: React.FC<CustomerOverviewViewProps> = ({
   walletBalance,
   orders,
   transactions,
+  totalDeposited = 0,
+  totalSpent = 0,
   onOpenFundWallet,
   onNavigate
 }) => {
+  const [hideBal, setHideBal] = useState(() => { try { return localStorage.getItem('mn_hide_bal') === '1'; } catch { return false; } });
+  const toggleBal = () => setHideBal(h => { try { localStorage.setItem('mn_hide_bal', h ? '0' : '1'); } catch { /* ignore */ } return !h; });
   const activeOrders = orders.filter(o => o.status === 'WAITING_SMS');
   const completedOrders = orders.filter(o => o.status === 'COMPLETED');
+  const usedPct = totalDeposited > 0 ? Math.min(100, Math.round((totalSpent / totalDeposited) * 100)) : 0;
+  const successPct = orders.length > 0 ? Math.round((orders.filter(o => o.status === 'COMPLETED').length / orders.length) * 100) : 0;
   const refundedOrders = orders.filter(o => o.refunded || o.status === 'CANCELLED' || o.status === 'EXPIRED');
 
   const popularServices = [
@@ -51,73 +62,64 @@ export const CustomerOverviewView: React.FC<CustomerOverviewViewProps> = ({
   return (
     <div className="space-y-8 max-w-5xl mx-auto pb-10">
       <AnnouncementsStrip />
-      {/* 1. WELCOME & ACCOUNT HEADER */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-slate-900 via-slate-900 to-slate-950 border border-slate-800 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 border border-emerald-500/20 text-xs font-bold">
-              Customer Account
-            </span>
-            <span className="text-xs text-slate-400">ID: {user.id.substring(0, 8)}</span>
+      {/* 1. WALLET CARD */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 via-emerald-600 to-teal-700 text-white shadow-xl shadow-emerald-600/25 p-5 sm:p-7">
+        <div className="pointer-events-none absolute -top-16 -right-16 w-56 h-56 rounded-full bg-white/10" />
+        <div className="pointer-events-none absolute -bottom-20 -left-10 w-52 h-52 rounded-full bg-white/5" />
+
+        <div className="relative flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-white/80">Welcome back,</div>
+            <div className="text-lg sm:text-xl font-extrabold truncate">{user.name}</div>
           </div>
-
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-50 tracking-tight">
-            Welcome back, <span className="text-emerald-700">{user.name}</span>
-          </h1>
-
-          <p className="text-xs sm:text-sm text-slate-400 max-w-xl">
-            Manage your virtual phone lines, view incoming SMS verification codes in real-time, and top up your wallet.
-          </p>
+          <span className="shrink-0 px-2.5 py-1 rounded-full bg-white/15 text-[10px] font-bold tracking-wide">ID {user.id.substring(0, 8)}</span>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            id="overview-buy-btn"
-            onClick={() => onNavigate('buy')}
-            className="px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs shadow-lg shadow-emerald-500/20 flex items-center gap-2 transition-all hover:scale-[1.02] active:scale-[0.98]"
-          >
-            <PhoneCall className="w-4 h-4" />
-            <span>Buy Phone Number</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+        <div className="relative mt-5">
+          <div className="flex items-center gap-2 text-xs font-semibold text-white/80 uppercase tracking-wider">
+            <Wallet className="w-4 h-4" /> Wallet balance
+            <button onClick={toggleBal} aria-label={hideBal ? 'Show balance' : 'Hide balance'} className="p-1 rounded-md hover:bg-white/15">
+              {hideBal ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+          <div className="mt-1 text-4xl sm:text-5xl font-black font-mono tracking-tight">
+            {hideBal ? '₦••••••' : <>₦<AnimatedNumber value={walletBalance} /></>}
+          </div>
+          <div className="mt-1 text-[11px] text-white/80 flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5" /> Auto-refund active</div>
+        </div>
 
-          <button
-            id="overview-fund-btn"
-            onClick={onOpenFundWallet}
-            className="px-4 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all flex items-center gap-1.5"
-          >
-            <Wallet className="w-4 h-4 text-emerald-700" />
-            <span>+ Fund (₦)</span>
+        <div className="relative mt-5">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-white/90">
+            <span className="flex items-center gap-1"><TrendingUp className="w-3.5 h-3.5" /> {usedPct}% of funds used</span>
+            <span>{successPct}% success rate</span>
+          </div>
+          <div className="mt-1.5 h-2 rounded-full bg-black/20 overflow-hidden">
+            <div className="h-full rounded-full bg-white transition-all duration-700" style={{ width: `${usedPct}%` }} />
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
+            <div className="rounded-xl bg-black/15 px-3 py-2">
+              <div className="text-white/70">Total funded</div>
+              <div className="font-bold font-mono">{hideBal ? '₦•••' : `₦${Math.round(totalDeposited).toLocaleString('en-NG')}`}</div>
+            </div>
+            <div className="rounded-xl bg-black/15 px-3 py-2">
+              <div className="text-white/70">Total spent</div>
+              <div className="font-bold font-mono">{hideBal ? '₦•••' : `₦${Math.round(totalSpent).toLocaleString('en-NG')}`}</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="relative mt-5 grid grid-cols-2 gap-3">
+          <button id="overview-fund-btn" onClick={onOpenFundWallet} className="py-3 rounded-xl bg-white text-emerald-700 text-sm font-extrabold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform">
+            <Plus className="w-4 h-4" /> Fund wallet
+          </button>
+          <button id="overview-buy-btn" onClick={() => onNavigate('buy')} className="py-3 rounded-xl bg-black/25 hover:bg-black/35 text-white text-sm font-extrabold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform">
+            <PhoneCall className="w-4 h-4" /> Buy number
           </button>
         </div>
       </div>
 
       {/* 2. ACCOUNT METRICS TILES */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Wallet Balance */}
-        <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-md flex flex-col justify-between space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-slate-400 font-semibold uppercase tracking-wider">Wallet Balance</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-700">
-              <Wallet className="w-4 h-4" />
-            </div>
-          </div>
-          <div>
-            <div className="text-2xl sm:text-3xl font-black text-slate-50 font-mono tracking-tight">
-              ₦<AnimatedNumber value={walletBalance} />
-            </div>
-            <span className="text-[10px] text-emerald-700 flex items-center gap-1 mt-0.5">
-              <ShieldCheck className="w-3 h-3" /> Auto-refund active
-            </span>
-          </div>
-          <button
-            onClick={onOpenFundWallet}
-            className="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-500 hover:text-white text-slate-200 text-xs font-bold transition-colors"
-          >
-            + Add Funds
-          </button>
-        </div>
-
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Active Lines */}
         <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 shadow-md flex flex-col justify-between space-y-3">
           <div className="flex items-center justify-between">
