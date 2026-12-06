@@ -1,4 +1,5 @@
 import { db, DiagnosticsLog } from './db.js';
+import { applyAdjust } from './priceAdjust.js';
 
 /**
  * Grizzly SMS (customer API, "sms-activate" style): one address, an `action` and our api_key.
@@ -152,7 +153,8 @@ export class GrizzlyService {
   private markup(providerPrice: number): number {
     const s = db.getSettings(); const base = Math.max(Number(providerPrice) || 0, 10);
     const v = Math.max(Number(s.markupValue) || 0, 0);
-    return Math.round(s.markupType === 'PERCENTAGE' ? base * (1 + v / 100) : base + v);
+    const raw = Math.round(s.markupType === 'PERCENTAGE' ? base * (1 + v / 100) : base + v);
+    return applyAdjust('bn1', raw, { floor: providerPrice });
   }
 
   // ---- balance

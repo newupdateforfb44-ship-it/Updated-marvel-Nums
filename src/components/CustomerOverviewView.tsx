@@ -15,6 +15,7 @@ import {
   Plus
 } from 'lucide-react';
 import { AnimatedNumber } from './ui/AnimatedNumber';
+import { AnnouncementsStrip } from './WelcomePopup';
 import { User, Order, Transaction } from '../types';
 
 interface CustomerOverviewViewProps {
@@ -49,7 +50,7 @@ export const CustomerOverviewView: React.FC<CustomerOverviewViewProps> = ({
 
   return (
     <div className="space-y-8 max-w-5xl mx-auto pb-10">
-      
+      <AnnouncementsStrip />
       {/* 1. WELCOME & ACCOUNT HEADER */}
       <div className="p-6 sm:p-8 rounded-3xl bg-gradient-to-r from-slate-900 via-slate-900 to-slate-950 border border-slate-800 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="space-y-2">

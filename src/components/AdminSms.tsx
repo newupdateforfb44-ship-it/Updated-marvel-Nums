@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Select } from './ui/Select';
 import { Loader2, Save, RefreshCw, Smartphone } from 'lucide-react';
 import { api } from '../api/client';
 import { confirmDialog } from './ui/Dialogs';
@@ -79,7 +80,7 @@ export const AdminSms: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }) => 
         <div className="text-sm font-bold text-slate-50">Fixed prices</div>
         <p className="text-[11px] text-slate-500">Set an exact price for one app, email or rental period. It replaces the automatic price. For rentals use the number of hours (for example 720), or the app name and period like "telegram|oneMonth".</p>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-          <select className={input} value={ov.kind} onChange={e => setOv({ ...ov, kind: e.target.value })}><option value="num">Number</option><option value="email">Email</option><option value="rental">Rental</option></select>
+          <Select value={ov.kind} onChange={v => setOv({ ...ov, kind: v })} title="Type" className="!bg-slate-950" options={[{ value: 'num', label: 'Number' }, { value: 'email', label: 'Email' }, { value: 'rental', label: 'Rental' }]} />
           <input className={input} placeholder="Name e.g. WhatsApp" value={ov.name} onChange={e => setOv({ ...ov, name: e.target.value })} />
           <input className={input} placeholder="Country id (optional)" value={ov.country} onChange={e => setOv({ ...ov, country: e.target.value })} />
           <input className={input} type="number" placeholder="Price ₦" value={ov.price} onChange={e => setOv({ ...ov, price: e.target.value })} />

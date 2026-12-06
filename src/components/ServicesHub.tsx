@@ -1,18 +1,20 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutGrid, Smartphone, Mail, CalendarClock, Zap, BadgeCheck, Globe, ChevronRight } from 'lucide-react';
+import { LayoutGrid, Smartphone, Mail, CalendarClock, Zap, BadgeCheck, Globe, ChevronRight, GraduationCap, MessageCircle } from 'lucide-react';
 import { Page, PageHeader, WalletChip, EmptyState } from './ui/PageKit';
 import { Link } from '../router';
 import { api } from '../api/client';
 
 /** Every extra service in one place. A service appears here only when the admin has switched it on. */
-interface Item { to: string; title: string; text: string; icon: React.ElementType; flag: string }
+interface Item { to: string; title: string; text: string; icon: React.ElementType; flag?: string }
 const ITEMS: Item[] = [
   { to: '/telegram-tick', title: 'Telegram Tick', text: 'Get your Telegram account verified.', icon: BadgeCheck, flag: 'tick' },
   { to: '/websites', title: 'Websites for sale', text: 'Ready-made websites with live demos.', icon: Globe, flag: 'websites' },
   { to: '/airtime', title: 'Airtime, Data & Cable', text: 'Top up airtime and data, and pay for cable TV.', icon: Zap, flag: 'vtu' },
   { to: '/buy2', title: 'Buy Number 2', text: 'More servers and countries for verification codes.', icon: Smartphone, flag: 'numbers' },
   { to: '/temp-email', title: 'Temp Email', text: 'A disposable email that receives your code.', icon: Mail, flag: 'email' },
-  { to: '/rental', title: 'Rent a Number', text: 'Keep a number for days or months.', icon: CalendarClock, flag: 'rental' }
+  { to: '/rental', title: 'Rent a Number', text: 'Keep a number for days or months.', icon: CalendarClock, flag: 'rental' },
+  { to: '/tutorials', title: 'Tutorials', text: 'Short guides on how to use the site.', icon: GraduationCap },
+  { to: '/support-chat', title: 'Live support', text: 'Chat with our team and get replies here.', icon: MessageCircle }
 ];
 
 export const ServicesHub: React.FC<{ walletBalance: number; onOpenFundWallet: () => void }> = ({ walletBalance, onOpenFundWallet }) => {
@@ -22,7 +24,7 @@ export const ServicesHub: React.FC<{ walletBalance: number; onOpenFundWallet: ()
       setFlags({ ...(a.status === 'fulfilled' ? a.value : {}), ...(c.status === 'fulfilled' ? c.value : {}), vtu: b.status === 'fulfilled' ? !!b.value.enabled : false });
     });
   }, []);
-  const shown = ITEMS.filter(i => flags?.[i.flag]);
+  const shown = ITEMS.filter(i => !i.flag || flags?.[i.flag]);
   return (
     <Page narrow>
       <PageHeader icon={LayoutGrid} title="More services" subtitle="Everything else you can buy with your wallet." actions={<WalletChip balance={walletBalance} onClick={onOpenFundWallet} />} />

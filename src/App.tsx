@@ -18,6 +18,8 @@ const MarketplaceView = lazy(() => import('./components/MarketplaceView').then(m
 const TelegramTickView = lazy(() => import('./components/TelegramTickView').then(m => ({ default: m.TelegramTickView })));
 const WebsitesView = lazy(() => import('./components/WebsitesView').then(m => ({ default: m.WebsitesView })));
 const AirtimeDataView = lazy(() => import('./components/AirtimeDataView').then(m => ({ default: m.AirtimeDataView })));
+const TutorialsView = lazy(() => import('./components/TutorialsView').then(m => ({ default: m.TutorialsView })));
+const SupportChatView = lazy(() => import('./components/SupportChatView').then(m => ({ default: m.SupportChatView })));
 const ServicesHub = lazy(() => import('./components/ServicesHub').then(m => ({ default: m.ServicesHub })));
 const SmsNumbersView = lazy(() => import('./components/SmsNumbersView').then(m => ({ default: m.SmsNumbersView })));
 const TempEmailView = lazy(() => import('./components/TempEmailView').then(m => ({ default: m.TempEmailView })));
@@ -26,6 +28,7 @@ const BoostingView = lazy(() => import('./components/BoostingView').then(m => ({
 const FundWalletModal = lazy(() => import('./components/FundWalletModal').then(m => ({ default: m.FundWalletModal })));
 const AdminPanel = lazy(() => import('./components/AdminPanel').then(m => ({ default: m.AdminPanel })));
 import { Link } from './router';
+import { WelcomePopup } from './components/WelcomePopup';
 import { api } from './api/client';
 import { PageSkeleton } from './components/ui/Skeleton';
 import { ConnectionBar, Toasts, ToastData } from './components/ui/Feedback';
@@ -55,7 +58,7 @@ const PAGE_META: Record<string, [string, string]> = {
   '/login': ['Sign in', 'Sign in to buy numbers, track orders and manage your wallet.'],
   '/signup': ['Create account', 'Create a free account and receive your first verification code in minutes.']
 };
-const CUSTOMER_ROUTES = ['/dashboard', '/buy', '/numbers', '/orders', '/marketplace', '/pictures', '/tools', '/boosting', '/more', '/airtime', '/telegram-tick', '/websites', '/buy2', '/temp-email', '/rental', '/wallet', '/profile'];
+const CUSTOMER_ROUTES = ['/dashboard', '/buy', '/numbers', '/orders', '/marketplace', '/pictures', '/tools', '/boosting', '/more', '/airtime', '/telegram-tick', '/websites', '/tutorials', '/support-chat', '/buy2', '/temp-email', '/rental', '/wallet', '/profile'];
 const AUTH_ROUTES = ['/login', '/signup', '/forgot-password', '/reset-password', '/verify-email'];
 
 const NotFound: React.FC = () => (
@@ -344,6 +347,8 @@ function Root() {
             {path === '/pictures' && <ShopView category="picture" walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/tools' && <ShopView category="tool" walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/boosting' && <BoostingView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
+            {path === '/tutorials' && <TutorialsView />}
+            {path === '/support-chat' && <SupportChatView />}
             {path === '/more' && <ServicesHub walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} />}
             {path === '/telegram-tick' && <TelegramTickView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/websites' && <WebsitesView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} />}
@@ -356,6 +361,7 @@ function Root() {
             </Suspense>
           </PageTransition>
         </AppShell>
+        <WelcomePopup page={path === '/dashboard' ? 'dashboard' : path === '/marketplace' ? 'marketplace' : 'other'} />
         {isFundWalletOpen && (
           <Suspense fallback={null}>
             <FundWalletModal

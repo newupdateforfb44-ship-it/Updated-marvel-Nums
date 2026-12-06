@@ -1,5 +1,6 @@
 import type { Express, Request, Response, NextFunction } from 'express';
 import { db, BoostOrder, BoostServerConfig, BoostStatus, User } from './db.js';
+import { applyAdjust } from './priceAdjust.js';
 
 /**
  * Boosting (social media growth). Every server is a standard SMM panel API: one POST address that takes
@@ -19,6 +20,7 @@ export function serverConfig(id: string): BoostServerConfig {
   const meta = BOOST_SERVERS.find(s => s.id === id);
   const saved = db.getSettings().boost?.[id];
   return {
+    id,
     apiUrl: saved?.apiUrl || meta?.defaultUrl || '',
     apiKey: saved?.apiKey || (meta ? process.env[meta.envKey] || '' : ''),
     enabled: saved?.enabled ?? true,
@@ -90,8 +92,8 @@ export async function fetchServices(serverId: string, force = false): Promise<Bo
 const orderable = (s: BoostService) => /^default$/i.test(s.type);
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-export const per1000 = (s: BoostService, c: BoostServerConfig) => round2(s.rate * c.rateToNgn * (1 + c.markupPercent / 100));
-export const chargeFor = (s: BoostService, c: BoostServerConfig, qty: number) => Math.max(1, Math.ceil(s.rate * c.rateToNgn * (1 + c.markupPercent / 100) * qty / 1000 * 100) / 100);
+export const per1000 = (s: BoostService, c: BoostServerConfig) => round2(applyAdjust(c.id || '', s.rate * c.rateToNgn * (1 + c.markupPercent / 100), { perUnits: 1, decimals: true }));
+export const chargeFor = (s: BoostService, c: BoostServerConfig, qty: number) => Math.max(1, Math.ceil(applyAdjust(c.id || '', s.rate * c.rateToNgn * (1 + c.markupPercent / 100), { perUnits: 1, decimals: true }) * qty / 1000 * 100) / 100);
 export const costFor = (s: BoostService, c: BoostServerConfig, qty: number) => round2(s.rate * c.rateToNgn * qty / 1000);
 
 // ---------------------------------------------------------------- status mapping and settling

@@ -16,7 +16,7 @@ function getAdminToken(): string | null {
   return localStorage.getItem('marvelnums_admin_token');
 }
 
-async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+export async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers || {});
   const token = getAuthToken();
   if (token) {

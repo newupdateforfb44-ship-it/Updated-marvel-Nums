@@ -1,6 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import {
   BadgeCheck,
+  GraduationCap,
+  MessageCircle,
+  Megaphone,
+  Tags,
   Globe,
   Zap,
   Database,
@@ -57,6 +61,8 @@ import { AdminSms } from './AdminSms';
 import { AdminVtu } from './AdminVtu';
 import { AdminTick } from './AdminTick';
 import { AdminWebsites } from './AdminWebsites';
+import { x as addonApi } from '../api/addons';
+import { AdminTutorials, AdminPopup, AdminPrices, AdminLiveChat } from './AdminAddons';
 import { AdminStats, AdminSettings, FundingRequest, Order, User, PaymentMethod, DiagnosticsLog } from '../types';
 
 interface AdminPanelProps {
@@ -66,6 +72,7 @@ interface AdminPanelProps {
 export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
+  const [chatUnread, setChatUnread] = useState(0);
   const [passwordInput, setPasswordInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(false);
@@ -74,7 +81,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
 
   // Active Admin Tab
   const [adminTab, setAdminTab] = useState<
-    'dashboard' | 'reports' | 'lookup' | 'bot' | 'pictures' | 'tools' | 'boost' | 'market' | 'logos' | 'funding' | 'customers' | 'orders' | 'methods' | 'servers' | 'diagnostics' | 'telegram' | 'support' | 'gateways' | 'activity' | 'security' | 'database' | 'sms' | 'vtu' | 'tick' | 'websites'
+    'dashboard' | 'reports' | 'lookup' | 'bot' | 'pictures' | 'tools' | 'boost' | 'market' | 'logos' | 'funding' | 'customers' | 'orders' | 'methods' | 'servers' | 'diagnostics' | 'telegram' | 'support' | 'gateways' | 'activity' | 'security' | 'database' | 'sms' | 'vtu' | 'tick' | 'websites' | 'tutorials' | 'popup' | 'prices' | 'livechat'
   >('dashboard');
 
   // State
@@ -358,6 +365,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
   };
 
   // IF NOT AUTHENTICATED -> SHOW ADMIN LOCK SCREEN
+  // The unread live-chat count is checked every 20 seconds so the badge shows on any tab
+  useEffect(() => {
+    if (!authenticated) return;
+    const go = () => { if (!document.hidden) addonApi.get<{ unread: number }>('/api/admin/support/live').then(r => setChatUnread(r.unread)).catch(() => {}); };
+    go(); const t = setInterval(go, 20000); return () => clearInterval(t);
+  }, [authenticated]);
+
   if (!authenticated) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
@@ -477,8 +491,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
       { id: 'pictures', label: 'Working Pictures', icon: ImageIcon, badge: null },
       { id: 'tools', label: 'Tools', icon: Wrench, badge: null },
       { id: 'servers', label: 'Number Servers', icon: Power, badge: null },
+      { id: 'prices', label: 'Price Manager', icon: Tags, badge: null },
     ] },
     { group: 'People & orders', items: [
+      { id: 'livechat', label: 'Live Chat', icon: MessageCircle, badge: chatUnread ? `${chatUnread} New` : null },
       { id: 'customers', label: 'Customers', icon: Users, badge: null },
       { id: 'orders', label: 'Number Orders', icon: Clock, badge: null },
     ] },
@@ -487,6 +503,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
       { id: 'bot', label: 'Telegram Bot Access', icon: Bot, badge: null },
       { id: 'telegram', label: 'Telegram Alerts', icon: Send, badge: null },
       { id: 'support', label: 'WhatsApp Desk', icon: Headphones, badge: null },
+      { id: 'tutorials', label: 'Tutorials', icon: GraduationCap, badge: null },
+      { id: 'popup', label: 'Pop-up & Announcements', icon: Megaphone, badge: null },
       { id: 'activity', label: 'Activity Log', icon: Clock, badge: null },
       { id: 'security', label: 'Security & Backup', icon: Key, badge: null },
       { id: 'database', label: 'Database', icon: Database, badge: null },
@@ -1279,6 +1297,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
           {adminTab === 'tick' && <AdminTick onFeedback={setFeedback} />}
           {adminTab === 'websites' && <AdminWebsites onFeedback={setFeedback} />}
           {adminTab === 'vtu' && <AdminVtu onFeedback={setFeedback} />}
+          {adminTab === 'tutorials' && <AdminTutorials />}
+          {adminTab === 'popup' && <AdminPopup />}
+          {adminTab === 'prices' && <AdminPrices />}
+          {adminTab === 'livechat' && <AdminLiveChat onUnread={setChatUnread} />}
           {adminTab === 'sms' && <AdminSms onFeedback={setFeedback} />}
           {adminTab === 'database' && <AdminDatabase onFeedback={setFeedback} />}
 

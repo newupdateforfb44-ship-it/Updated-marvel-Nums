@@ -1,4 +1,5 @@
 import type { Express, Request, Response, NextFunction } from 'express';
+import { applyAdjust } from './priceAdjust.js';
 import crypto from 'crypto';
 import { db, User, VtuOrder } from './db.js';
 
@@ -79,7 +80,7 @@ const newId = (p: string) => `${p}_${Date.now().toString(36)}${crypto.randomByte
 function priceFor(cfg: VtuConfig, kind: 'data' | 'cable', base: number, serviceId: string, code: string) {
   const o = cfg.overrides.find(x => x.kind === kind && String(x.serviceId) === String(serviceId) && String(x.code) === String(code));
   if (o && Number(o.price) >= Math.ceil(base)) return Math.ceil(Number(o.price)); // a fixed price below our cost is ignored
-  return withMarkup(base, kind === 'cable' ? cfg.cablePct : cfg.dataPct);
+  return applyAdjust('vtu', withMarkup(base, kind === 'cable' ? cfg.cablePct : cfg.dataPct), { floor: Math.ceil(base) });
 }
 
 interface DataPlan { code: string; service_id: string; name: string; category: string; base: number; size: number }

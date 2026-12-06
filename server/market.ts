@@ -1,3 +1,4 @@
+import { applyAdjust } from './priceAdjust.js';
 import type { Express, Request, Response, NextFunction } from 'express';
 import { db, MarketOrder, MarketSourceConfig, MarketProduct, User } from './db.js';
 import { registerLogoRoutes } from './logos.js';
@@ -24,6 +25,7 @@ export function sourceConfig(id: string): MarketSourceConfig {
   const m = meta(id);
   const saved = db.getSettings().market?.[id];
   return {
+    id,
     label: (saved?.label || m?.defaultLabel || id).slice(0, 40),
     apiUrl: saved?.apiUrl || m?.defaultUrl || '',
     apiKey: saved?.apiKey || (m?.envKey ? process.env[m.envKey] || '' : ''),
@@ -170,7 +172,8 @@ export function startMarketPoller() {
 export const sellPrice = (cfg: MarketSourceConfig, it: MarketItem) => {
   const o = cfg.overrides[it.id];
   if (typeof o === 'number' && o > 0) return round2(o);
-  return Math.max(1, round2(it.price * (1 + cfg.markupPercent / 100) + cfg.markupFixed));
+  const raw = Math.max(1, round2(it.price * (1 + cfg.markupPercent / 100) + cfg.markupFixed));
+  return cfg.id ? applyAdjust(cfg.id, raw, { decimals: true, floor: it.price }) : raw;
 };
 
 const manualStockCount = (productId: string) => db.getMarketStock(productId).filter(i => !i.soldAt).length;

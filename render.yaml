@@ -39,3 +39,7 @@ services:
         sync: false
       - key: GRIZZLY_API_KEY
         sync: false
+      - key: SMS_COOL_API_KEY
+        sync: false
+      - key: VTUGATE_API_KEY
+        sync: false

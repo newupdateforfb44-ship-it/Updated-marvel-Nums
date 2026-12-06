@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Select } from './ui/Select';
 import { api } from '../api/client';
 import { confirmDialog, promptDialog } from './ui/Dialogs';
 
@@ -55,7 +56,7 @@ export const AdminTick: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }) =>
 
       <div className={card + ' space-y-3'}>
         <div className="flex items-center justify-between gap-2"><div className="text-sm font-bold text-slate-50">Orders</div>
-          <select className="rounded-lg bg-slate-950 border border-slate-700 text-xs text-slate-200 px-2 py-1.5" value={filter} onChange={e => setFilter(e.target.value)}><option value="processing">Waiting</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option><option value="">All</option></select></div>
+          <Select value={filter} onChange={setFilter} compact title="Show orders" options={[{ value: 'processing', label: 'Waiting' }, { value: 'completed', label: 'Completed' }, { value: 'cancelled', label: 'Cancelled' }, { value: '', label: 'All' }]} /></div>
         {orders === null ? <div className="skeleton h-16 rounded-xl" /> : orders.length === 0 ? <div className="text-xs text-slate-400">No orders here.</div> : orders.map(o => (
           <div key={o.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-1.5">
             <div className="flex items-center justify-between gap-2"><span className="font-extrabold text-slate-50 text-sm">@{o.username}</span><span className="font-mono text-emerald-700">{money(o.price)}</span></div>

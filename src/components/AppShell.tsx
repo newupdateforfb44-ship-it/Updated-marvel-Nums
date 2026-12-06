@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard, PhoneCall, MessageSquareText, Clock, Wallet, UserRound, Bell, Plus,
-  LogOut, Headphones, MailWarning, CheckCheck, Image as ImageIcon, Wrench, Rocket, Store, LayoutGrid
+  LogOut, Headphones, MailWarning, CheckCheck, Image as ImageIcon, Wrench, Rocket, Store, LayoutGrid, GraduationCap, MessageCircle
 } from 'lucide-react';
 import { Link, usePath } from '../router';
 import { AnimatedNumber } from './ui/AnimatedNumber';
@@ -22,6 +22,8 @@ export const NAV_ITEMS = [
   { to: '/tools', label: 'Tools', icon: Wrench },
   { to: '/boosting', label: 'Boosting', icon: Rocket },
   { to: '/more', label: 'More services', icon: LayoutGrid },
+  { to: '/tutorials', label: 'Tutorials', icon: GraduationCap },
+  { to: '/support-chat', label: 'Live support', icon: MessageCircle },
   { to: '/wallet', label: 'Wallet', icon: Wallet },
   { to: '/profile', label: 'Account', icon: UserRound }
 ];
@@ -72,7 +74,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Desktop sidebar */}
       <aside className="hidden lg:flex sticky top-0 h-screen flex-col border-r border-slate-800/80 bg-slate-950 px-4 py-5">
         <Link to="/dashboard" className="px-2 mb-8"><Logo name={brandName} /></Link>
-        <nav className="space-y-1 flex-1">
+        <nav className="space-y-1 flex-1 overflow-y-auto -mr-2 pr-2">
           {NAV_ITEMS.map(item => (
             <Link
               key={item.to}

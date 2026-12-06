@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Select } from './ui/Select';
 import { Loader2, Save, Zap } from 'lucide-react';
 import { api } from '../api/client';
 
@@ -85,7 +86,7 @@ export const AdminVtu: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }) => 
         <div className="text-sm font-bold text-slate-50">Plan prices</div>
         <p className="text-[11px] text-slate-500">Leave a plan empty to use the automatic price. Type your own price to fix it (it can never be lower than VTUGATE's price).</p>
         <div className="flex gap-2"><button onClick={() => setKind('data')} className={`px-3 py-2 rounded-xl text-xs font-bold ${kind === 'data' ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-300'}`}>Data</button><button onClick={() => setKind('cable')} className={`px-3 py-2 rounded-xl text-xs font-bold ${kind === 'cable' ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-300'}`}>Cable TV</button></div>
-        <select className={input} value={net} onChange={e => setNet(e.target.value)}>{nets.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}</select>
+        <Select value={net} onChange={setNet} title="Network or provider" className="!bg-slate-950" options={nets.map(n => ({ value: n.id, label: n.name }))} />
         {plans === null ? <div className="skeleton h-24 rounded-xl" /> : plans.length === 0 ? <div className="text-xs text-slate-400">No plans loaded.</div> : (
           <div className="space-y-2">{plans.map(p => (
             <div key={p.code + p.service_id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-2">

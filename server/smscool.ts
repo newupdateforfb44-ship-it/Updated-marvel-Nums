@@ -1,6 +1,7 @@
 import type { Express, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import { db, User, SmsOrder } from './db.js';
+import { applyAdjust } from './priceAdjust.js';
 
 /**
  * SMS-Cool: three services on one provider and one API key.
@@ -102,7 +103,9 @@ function sell(cfg: SmsCoolConfig, kind: Kind, usd: number, meta: { name?: string
   if (best) return { cost, price: Math.ceil(best.price), override: true };
   const pct = kind === 'num' ? cfg.markupPercent : kind === 'email' ? cfg.emailMarkupPercent : cfg.rentalMarkupPercent;
   const fix = kind === 'num' ? cfg.markupNgn : kind === 'email' ? cfg.emailMarkupNgn : cfg.rentalMarkupNgn;
-  return { cost, price: Math.max(cost, Math.ceil(cost * (1 + pct / 100) + fix)), override: false };
+  const price = Math.max(cost, Math.ceil(cost * (1 + pct / 100) + fix));
+  // The admin's Price Manager adjustment sits on top of the markup and never goes below what the supplier charges.
+  return { cost, price: Math.max(cost, applyAdjust(kind === 'num' ? 'bn2' : kind, price, { floor: cost })), override: false };
 }
 
 // ------------------------------------------------------------------ helpers
@@ -644,4 +647,20 @@ export function registerSmsCoolRoutes(app: Express, deps: Deps) {
     try { await rentalCountries(); } catch { /* ignore */ }
   };
   setTimeout(() => { prewarm(); setInterval(prewarm, 4 * 60_000).unref?.(); }, 5000).unref?.();
+}
+
+/**
+ * Background sweep: a customer who closes the page must not keep money tied up in a number or email that never got a code.
+ * Every 90 seconds, waiting numbers and active emails are checked with the provider; an unanswered order is refunded once.
+ */
+export function startSmsCoolPoller() {
+  let running = false;
+  const sweep = async () => {
+    if (running || !smsConfig().apiKey) return; running = true;
+    try {
+      const open = db.getSmsOrders().filter(o => (o.kind === 'number' && o.status === 'waiting') || (o.kind === 'email' && o.status === 'active')).filter(o => Date.now() - o.createdAt > 20_000).slice(0, 30);
+      for (const o of open) { try { await (o.kind === 'number' ? syncNumber(o) : syncEmail(o)); } catch { /* try again next sweep */ } }
+    } finally { running = false; }
+  };
+  setInterval(() => { sweep().catch(() => {}); }, 90_000).unref?.();
 }

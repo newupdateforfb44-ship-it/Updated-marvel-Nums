@@ -146,6 +146,8 @@ export interface ProductPurchase {
 
 /** One boosting provider ("Boost Server I", "Boost Server II"). Providers use the standard SMM panel API. */
 export interface BoostServerConfig {
+  /** Set when the config is read (boost1, boost2) so the price manager knows which server it is pricing. */
+  id?: string;
   apiUrl: string;
   apiKey: string;
   enabled: boolean;
@@ -193,6 +195,8 @@ export interface BoostOrder {
 
 /** One marketplace source: a reseller API ("mk1", "mk2", "mk3") or your own stock ("manual"). */
 export interface MarketSourceConfig {
+  /** Set when the config is read (mk1, mk2, mk3) so the price manager knows which source it is pricing. */
+  id?: string;
   /** Shown to customers, for example "Marketplace 1" */
   label: string;
   apiUrl: string;
@@ -372,6 +376,21 @@ export interface UserNotification {
   createdAt: number;
 }
 
+/**
+ * A record of an add-on service (rentals, temp email, airtime orders, Telegram Tick packages, websites for sale,
+ * tutorials, chat messages ...). `type` says what it is. Everything lives in one collection so each add-on
+ * needs no database changes. Records always have a unique `id`.
+ */
+export interface ExtraDoc {
+  id: string;
+  type: string;
+  userId?: string;
+  orderNo?: string;
+  createdAt: number;
+  updatedAt?: number;
+  [field: string]: any;
+}
+
 export interface AdminSettings {
   /** scrypt hash set from the admin panel; takes priority over the ADMIN_PASSWORD env var */
   adminPasswordHash: string;
@@ -387,6 +406,8 @@ export interface AdminSettings {
   botKeyLastUsedAt?: number;
   /** Boosting providers, keyed by server id (boost1, boost2). Managed only through the Boosting admin tab. */
   boost?: Record<string, BoostServerConfig>;
+  /** Settings for the add-on services (SMS-COOL, airtime, Telegram Tick, pop-up ...), keyed by name. Contains API keys: never sent to the browser. */
+  extras?: Record<string, any>;
   /** Marketplace sources, keyed by source id. Managed only through the Marketplace admin tab. */
   market?: Record<string, MarketSourceConfig>;
   /** Brute-force protection for the admin login */
@@ -439,6 +460,7 @@ export interface DatabaseSchema {
   marketProducts: MarketProduct[];
   marketStock: MarketStockItem[];
   marketOrders: MarketOrder[];
+  extras: ExtraDoc[];
   marketCatalog: MarketCatalogSnapshot[];
   smsOrders: SmsOrder[];
   vtuOrders: VtuOrder[];
@@ -487,11 +509,11 @@ const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [];
 
 type CollectionName =
   | 'users' | 'orders' | 'fundingRequests' | 'transactions'
-  | 'paymentMethods' | 'notifications' | 'diagnosticsLogs' | 'auditLogs' | 'gatewayPayments' | 'products' | 'productPurchases' | 'boostOrders' | 'marketProducts' | 'marketStock' | 'marketOrders' | 'marketCatalog' | 'smsOrders' | 'vtuOrders' | 'tickPackages' | 'tickOrders' | 'websites';
+  | 'paymentMethods' | 'notifications' | 'diagnosticsLogs' | 'auditLogs' | 'gatewayPayments' | 'products' | 'productPurchases' | 'boostOrders' | 'marketProducts' | 'marketStock' | 'marketOrders' | 'marketCatalog' | 'smsOrders' | 'vtuOrders' | 'tickPackages' | 'tickOrders' | 'websites' | 'extras';
 
 const COLLECTIONS: CollectionName[] = [
   'users', 'orders', 'fundingRequests', 'transactions',
-  'paymentMethods', 'notifications', 'diagnosticsLogs', 'auditLogs', 'gatewayPayments', 'products', 'productPurchases', 'boostOrders', 'marketProducts', 'marketStock', 'marketOrders', 'marketCatalog', 'smsOrders', 'vtuOrders', 'tickPackages', 'tickOrders', 'websites'
+  'paymentMethods', 'notifications', 'diagnosticsLogs', 'auditLogs', 'gatewayPayments', 'products', 'productPurchases', 'boostOrders', 'marketProducts', 'marketStock', 'marketOrders', 'marketCatalog', 'smsOrders', 'vtuOrders', 'tickPackages', 'tickOrders', 'websites', 'extras'
 ];
 const KEY_PREFIX = process.env.REDIS_KEY_PREFIX || 'mn';
 const SETTINGS_KEY = `${KEY_PREFIX}:settings`;
@@ -528,7 +550,8 @@ class Database {
     vtuOrders: [],
     tickPackages: [],
     tickOrders: [],
-    websites: []
+    websites: [],
+    extras: []
   };
   private saveTimeout: NodeJS.Timeout | null = null;
   private flushing: Promise<void> | null = null;
@@ -576,7 +599,7 @@ class Database {
   /** A short unique order number such as MN-7K3Q9X (no look-alike characters). */
   public newOrderNo(): string {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    const taken = new Set<string | undefined>([...this.data.orders.map(o => o.orderNo), ...this.data.productPurchases.map(p => p.orderNo), ...this.data.boostOrders.map(b => b.orderNo), ...this.data.marketOrders.map(m => m.orderNo)]);
+    const taken = new Set<string | undefined>([...this.data.orders.map(o => o.orderNo), ...this.data.productPurchases.map(p => p.orderNo), ...this.data.boostOrders.map(b => b.orderNo), ...this.data.marketOrders.map(m => m.orderNo), ...this.data.extras.map(x => x.orderNo)]);
     for (;;) {
       let code = '';
       const bytes = crypto.randomBytes(6);
@@ -691,6 +714,34 @@ class Database {
     Object.assign(o, updates, { updatedAt: Date.now() });
     this.save();
     return o;
+  }
+
+  // ---- Add-on records (see ExtraDoc)
+  public extraList<T extends ExtraDoc = ExtraDoc>(type: string, userId?: string): T[] {
+    // Newest first. Records made in the same millisecond keep the order they were added in (latest added = first).
+    return this.data.extras.map((x, i) => ({ x, i })).filter(({ x }) => x.type === type && (userId === undefined || x.userId === userId)).sort((a, b) => b.x.createdAt - a.x.createdAt || b.i - a.i).map(({ x }) => x) as T[];
+  }
+  public extraGet<T extends ExtraDoc = ExtraDoc>(id: string): T | undefined { return this.data.extras.find(x => x.id === id) as T | undefined; }
+  public extraAdd<T extends ExtraDoc>(doc: T): T { this.data.extras.push(doc); this.save(); return doc; }
+  public extraUpdate<T extends ExtraDoc = ExtraDoc>(id: string, updates: Partial<T>): T | undefined {
+    const d = this.extraGet<T>(id);
+    if (!d) return undefined;
+    Object.assign(d, updates, { updatedAt: Date.now() });
+    this.save();
+    return d;
+  }
+  public extraRemove(id: string): boolean {
+    const n = this.data.extras.length;
+    this.data.extras = this.data.extras.filter(x => x.id !== id);
+    if (this.data.extras.length !== n) { this.save(); return true; }
+    return false;
+  }
+  public getExtraConfig<T = any>(name: string, defaults: T): T { return { ...defaults, ...((this.data.adminSettings.extras || {})[name] || {}) }; }
+  public setExtraConfig(name: string, patch: Record<string, any>) {
+    const all = this.data.adminSettings.extras || (this.data.adminSettings.extras = {});
+    all[name] = { ...(all[name] || {}), ...patch };
+    this.save();
+    return all[name];
   }
 
   // ---- Shop: working pictures and tools
@@ -1163,7 +1214,7 @@ class Database {
 
   /** Everything needed to restore the site, for the admin "download backup" button. */
   public exportBackup() {
-    const { adminPasswordHash: _a, adminTotpSecret: _t, adminTotpPending: _p, botApiKeyHash: _bk, boost: _bo, market: _mk, grizzlyApiKey: _gz, telegramBotToken: _tg, gateways: _g, ...settings } = this.data.adminSettings as any;
+    const { adminPasswordHash: _a, adminTotpSecret: _t, adminTotpPending: _p, botApiKeyHash: _bk, boost: _bo, market: _mk, grizzlyApiKey: _gz, extras: _ex, smsCool: _smsc, vtu: _vtu, telegramBotToken: _tg, gateways: _g, ...settings } = this.data.adminSettings as any;
     return {
       exportedAt: Date.now(),
       users: this.data.users,
@@ -1185,6 +1236,7 @@ class Database {
       tickPackages: this.data.tickPackages,
       tickOrders: this.data.tickOrders,
       websites: this.data.websites,
+      extras: this.data.extras,
       settings
     };
   }

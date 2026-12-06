@@ -20,8 +20,10 @@ import { uploadReceipt, UploadError, cloudinaryConfigured } from './server/cloud
 import { verifyGoogleIdToken } from './server/google.js';
 import { registerBoostRoutes, startBoostPoller } from './server/boost.js';
 import { registerMarketRoutes, startMarketPoller } from './server/market.js';
+import { registerPriceAdjustRoutes } from './server/priceAdjust.js';
+import { registerExtraRoutes, startRestockWatcher } from './server/extras.js';
 import { registerDatabaseRoutes } from './server/databaseRoutes.js';
-import { registerSmsCoolRoutes } from './server/smscool.js';
+import { registerSmsCoolRoutes, startSmsCoolPoller } from './server/smscool.js';
 import { registerVtuRoutes } from './server/vtu.js';
 import { registerTickWebsiteRoutes } from './server/tickWebsites.js';
 import { runLegacyImport, legacyDataAvailable } from './server/legacyImport.js';
@@ -1297,7 +1299,7 @@ app.delete('/api/admin/payment-methods/:id', requireAdmin, (req, res) => {
 
 // Admin Settings & Server Toggles
 app.get('/api/admin/settings', requireAdmin, (req, res) => {
-  const { adminPasswordHash: _h, adminTotpSecret: _ts, adminTotpPending: _tp, botApiKeyHash: _bk, boost: _bo, market: _mk, ...settings } = db.getSettings();
+  const { adminPasswordHash: _h, adminTotpSecret: _ts, adminTotpPending: _tp, botApiKeyHash: _bk, boost: _bo, market: _mk, extras: _ex, smsCool: _smsc, vtu: _vtu, ...settings } = db.getSettings();
   res.json({ settings });
 });
 
@@ -1334,7 +1336,7 @@ app.put('/api/admin/settings', requireAdmin, (req, res) => {
   if (whatsappDefaultMessage !== undefined) updates.whatsappDefaultMessage = String(whatsappDefaultMessage).trim();
 
   const newSettings = db.updateSettings(updates);
-  const { adminPasswordHash: _h, adminTotpSecret: _ts, adminTotpPending: _tp, botApiKeyHash: _bk, boost: _bo, market: _mk, ...safeSettings } = newSettings;
+  const { adminPasswordHash: _h, adminTotpSecret: _ts, adminTotpPending: _tp, botApiKeyHash: _bk, boost: _bo, market: _mk, extras: _ex, smsCool: _smsc, vtu: _vtu, ...safeSettings } = newSettings;
   audit(req, 'SETTINGS_UPDATED', undefined, 'Fields: ' + Object.keys(updates).join(', '));
   res.json({ success: true, settings: safeSettings });
 });
@@ -1794,6 +1796,8 @@ app.post('/api/admin/product-purchases/:id/refund', requireAdmin, (req, res) => 
 
 registerBoostRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
 registerMarketRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
+registerPriceAdjustRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
+registerExtraRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
 registerDatabaseRoutes(app, { requireAdmin, audit });
 registerSmsCoolRoutes(app, { requireAuth, requireAdmin, audit });
 registerVtuRoutes(app, { requireAuth, requireAdmin, audit });
@@ -2065,6 +2069,8 @@ async function start() {
   startOtpPoller();
   startBoostPoller();
   startMarketPoller();
+  startSmsCoolPoller();
+  startRestockWatcher();
 
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
