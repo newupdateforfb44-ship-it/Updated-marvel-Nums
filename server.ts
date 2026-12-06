@@ -1625,8 +1625,8 @@ app.get('/api/products/mine', requireAuth, (req, res) => {
     const p = db.getProductById(x.productId);
     return {
       id: x.id, orderNo: x.orderNo, productId: x.productId, category: x.category, name: p?.name || x.productName,
-      logoUrl: p?.logoUrl || x.productLogoUrl, description: p?.description || '', price: x.price, createdAt: x.createdAt,
-      credentials: p?.credentials || '', tutorialUrl: p?.tutorialUrl || '', tutorialNote: p?.tutorialNote || ''
+      logoUrl: p?.logoUrl || x.productLogoUrl, description: p?.description ?? x.snapshot?.description ?? '', price: x.price, createdAt: x.createdAt,
+      credentials: p?.credentials ?? x.snapshot?.credentials ?? '', tutorialUrl: p?.tutorialUrl ?? x.snapshot?.tutorialUrl ?? '', tutorialNote: p?.tutorialNote ?? x.snapshot?.tutorialNote ?? ''
     };
   });
   res.json({ purchases });
@@ -1743,7 +1743,16 @@ app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
 app.delete('/api/admin/products/:id', requireAdmin, (req, res) => {
   const p = db.getProductById(req.params.id);
   if (!p) return res.status(404).json({ error: 'Item not found.' });
-  const hasBuyers = db.getProductPurchases().some(x => x.productId === p.id);
+  const buyers = db.getProductPurchases().filter(x => x.productId === p.id);
+  const hasBuyers = buyers.length > 0;
+  if (hasBuyers && (req.query.permanent === '1' || req.body?.permanent)) {
+    // Delete for good: every buyer keeps their access details (copied onto their purchase first).
+    const snap = { description: p.description, credentials: p.credentials, tutorialUrl: p.tutorialUrl, tutorialNote: p.tutorialNote };
+    for (const b of buyers) db.updateProductPurchase(b.id, { snapshot: snap });
+    db.deleteProduct(p.id);
+    audit(req, 'PRODUCT_DELETED', { type: 'product', id: p.id, label: p.name }, `Deleted permanently, ${buyers.length} buyer(s) keep their details`);
+    return res.json({ success: true, hidden: false });
+  }
   if (hasBuyers) {
     db.updateProduct(p.id, { isActive: false });
     audit(req, 'PRODUCT_HIDDEN', { type: 'product', id: p.id, label: p.name }, 'Has buyers, hidden instead of deleted');
