@@ -335,7 +335,7 @@ export const api = {
   },
 
   // Brand logos (public list)
-  async getBrandLogos() { return request<{ logos: { id: string; keyword: string; url: string }[] }>('/brand-logos'); },
+  async getBrandLogos() { return request<{ logos: { id: string; keyword: string; url: string; exact?: boolean }[] }>('/brand-logos'); },
 
   // Support
   async getSupportSettings() {
@@ -387,7 +387,7 @@ export const api = {
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     },
 
-    async saveBrandLogo(keyword: string, image: string) { return request<{ success: boolean; logos: { id: string; keyword: string; url: string }[] }>('/admin/brand-logos', { method: 'POST', body: JSON.stringify({ keyword, image }) }); },
+    async saveBrandLogo(keyword: string, image: string, exact = false) { return request<{ success: boolean; logos: { id: string; keyword: string; url: string; exact?: boolean }[] }>('/admin/brand-logos', { method: 'POST', body: JSON.stringify({ keyword, image, exact }) }); },
     async deleteBrandLogo(id: string) { return request<{ success: boolean; logos: { id: string; keyword: string; url: string }[] }>(`/admin/brand-logos/${id}`, { method: 'DELETE' }); },
     async vtuConfig() { return request<any>('/admin/vtu/config'); },
     async vtuSaveConfig(body: Record<string, unknown>) { return request<any>('/admin/vtu/config', { method: 'POST', body: JSON.stringify(body) }); },
