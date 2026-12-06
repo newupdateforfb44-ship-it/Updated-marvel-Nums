@@ -308,7 +308,7 @@ export interface AdminBoostServer {
 }
 export interface AdminBoostService {
   id: string; name: string; category: string; type: string; rate: number; min: number; max: number; refill: boolean; cancel: boolean;
-  per1000: number; orderable: boolean; hidden: boolean;
+  per1000: number; orderable: boolean; hidden: boolean; override?: number | null; cost1000?: number;
 }
 export interface AdminBoostOrder {
   id: string; orderNo: string; serverId: string; userId: string; customerName: string; customerEmail: string; serviceId: string; serviceName: string;
