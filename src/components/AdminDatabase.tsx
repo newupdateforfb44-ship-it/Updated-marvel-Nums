@@ -34,7 +34,7 @@ export const AdminDatabase: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }
     setImportingCat(true);
     try {
       const r = (await api.admin.importLegacyCatalog(picks)).result;
-      onFeedback({ type: 'success', message: `Done: ${r.manualProducts} marketplace products, ${r.pictures} pictures, ${r.tools} tools added.` });
+      onFeedback({ type: 'success', message: `Done: ${r.manualProducts} marketplace products, ${r.pictures} pictures, ${r.tools} tools added.${r.skipped?.length ? ' ' + r.skipped.length + ' skipped, see the list below.' : ''}` });
       loadCat();
     } catch (e: any) { onFeedback({ type: 'error', message: e.message || 'Import failed.' }); }
     setImportingCat(false);
@@ -177,6 +177,16 @@ export const AdminDatabase: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }
                     })}
                   </div>
                 </div>
+              )}
+              {cat.last && cat.last.skipped && cat.last.skipped.length > 0 && (
+                <details className="rounded-xl bg-slate-950 border border-slate-800 text-[11px]">
+                  <summary className="px-3 py-2 cursor-pointer text-amber-700 font-semibold">{cat.last.skipped.length} item(s) not brought over normally. Tap to see why</summary>
+                  <div className="divide-y divide-slate-800">
+                    {cat.last.skipped.map((x, i) => (
+                      <div key={i} className="px-3 py-2"><div className="text-slate-200 font-semibold break-words">{x.title} <span className="text-slate-500 font-normal">· {x.category}</span></div><div className="text-slate-400">{x.reason}</div></div>
+                    ))}
+                  </div>
+                </details>
               )}
               <p className="text-[11px] text-slate-500">Only items still in stock are brought over, and nothing is ever duplicated, so it is safe to run again.</p>
               <button onClick={importCatalog} disabled={importingCat || cat.waiting === 0} className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold disabled:opacity-50 inline-flex items-center gap-1.5">
