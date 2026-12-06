@@ -52,7 +52,7 @@ export const AdminSms: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }) => 
 
   return (
     <div className="space-y-5">
-      <div><h2 className="text-lg font-extrabold text-slate-50">Buy Number 2 · Temp Email · Rentals</h2><p className="text-xs text-slate-400">All three run on SMS-Cool with one key. Prices are the provider's dollar price in naira plus your profit.</p></div>
+      <div><h2 className="text-lg font-extrabold text-slate-50">Server II · Temp Email · Rentals</h2><p className="text-xs text-slate-400">All three run on SMS-Cool with one key. Prices are the provider's dollar price in naira plus your profit.</p></div>
 
       <div className={card + ' space-y-3'}>
         <div className="flex items-center justify-between gap-2"><div className="text-sm font-bold text-slate-50 flex items-center gap-2"><Smartphone className="w-4 h-4 text-emerald-700" />Provider key</div>
@@ -65,7 +65,7 @@ export const AdminSms: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }) => 
 
       <div className={card + ' space-y-3'}>
         <div className="text-sm font-bold text-slate-50">Switches</div>
-        <div className="grid sm:grid-cols-3 gap-2.5"><Toggle k="enabled" name="Buy Number 2" /><Toggle k="emailEnabled" name="Temp Email" /><Toggle k="rentalEnabled" name="Rentals" /></div>
+        <div className="grid sm:grid-cols-3 gap-2.5"><Toggle k="enabled" name="Server II (numbers)" /><Toggle k="emailEnabled" name="Temp Email" /><Toggle k="rentalEnabled" name="Rentals" /></div>
       </div>
 
       <div className={card + ' space-y-3'}>

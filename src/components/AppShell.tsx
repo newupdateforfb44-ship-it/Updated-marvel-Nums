@@ -67,7 +67,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     }).catch(() => {});
   };
 
-  const isActive = (to: string) => path === to || (to === '/more' && ['/buy2', '/temp-email', '/rental', '/airtime', '/telegram-tick', '/websites'].includes(path));
+  const isActive = (to: string) => path === to || (to === '/buy' && path === '/buy2') || (to === '/more' && ['/temp-email', '/rental', '/airtime', '/telegram-tick', '/websites'].includes(path));
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 lg:grid lg:grid-cols-[250px_1fr]">

@@ -10,7 +10,7 @@ interface Props { walletBalance: number; onOpenFundWallet: () => void; onBalance
 interface NumOrder { id: string; server: number | null; country: string; service: string; number: string; price: number; status: string; sms: string | null; createdAt: number; expiresAt: number | null; canCancel: boolean; canResend: boolean }
 interface Svc { id: string; name: string; price: number }
 
-/** Buy Number 2: pick a server, a country and a service, then wait for the code. */
+/** Server II (on the Buy Number page): pick a line, a country and a service, then wait for the code. */
 export const SmsNumbersView: React.FC<Props> = ({ walletBalance, onOpenFundWallet, onBalanceUpdated }) => {
   const [tab, setTab] = useState<'buy' | 'mine'>('buy');
   const [orders, setOrders] = useState<NumOrder[] | null>(null);
@@ -20,7 +20,7 @@ export const SmsNumbersView: React.FC<Props> = ({ walletBalance, onOpenFundWalle
 
   return (
     <Page narrow>
-      <PageHeader icon={Smartphone} title="Buy Number 2" subtitle="Temporary numbers for verification codes. Your code shows here as soon as it arrives." actions={<WalletChip balance={walletBalance} onClick={onOpenFundWallet} />} />
+      <PageHeader icon={Smartphone} title="Server II" subtitle="Temporary numbers for verification codes. Your code shows here as soon as it arrives." actions={<WalletChip balance={walletBalance} onClick={onOpenFundWallet} />} />
       <Tabs value={tab} onChange={setTab} items={[{ id: 'buy', label: 'Get a number', icon: ShoppingCart }, { id: 'mine', label: live ? `My numbers (${live})` : 'My numbers', icon: MessageSquareText }]} />
       {tab === 'buy'
         ? <Buy walletBalance={walletBalance} onOpenFundWallet={onOpenFundWallet} onBalanceUpdated={onBalanceUpdated} onBought={() => { loadOrders(); setTab('mine'); }} />
@@ -94,17 +94,17 @@ const Buy: React.FC<Props & { onBought: () => void }> = ({ walletBalance, onOpen
   return (
     <div className="space-y-4">
       <div className="grid sm:grid-cols-2 gap-3">
-        <div><label className="block text-[10px] uppercase tracking-wider font-bold text-slate-500 mb-1">Server</label>
-          <Select value={server} onChange={setServer} options={servers.map(s => ({ value: String(s.server_number), label: s.name }))} placeholder="Choose a server" /></div>
+        <div><label className="block text-[10px] uppercase tracking-wider font-bold text-slate-500 mb-1">Line</label>
+          <Select value={server} onChange={setServer} options={servers.map(s => ({ value: String(s.server_number), label: s.name }))} placeholder="Choose a line" /></div>
         <div><label className="block text-[10px] uppercase tracking-wider font-bold text-slate-500 mb-1">Country</label>
-          <Select value={country} onChange={setCountry} options={countries.map(c => ({ value: c.id, label: c.name }))} placeholder={server ? 'Choose a country' : 'Choose a server first'} searchable disabled={!countries.length} /></div>
+          <Select value={country} onChange={setCountry} options={countries.map(c => ({ value: c.id, label: c.name }))} placeholder={server ? 'Choose a country' : 'Choose a line first'} searchable disabled={!countries.length} /></div>
       </div>
       <ErrorNote text={error} />
       {country && (
         <>
           <SearchBox value={q} onChange={setQ} placeholder="Search apps (WhatsApp, Telegram…)" icon={Search} />
           {services === null ? <div className="skeleton h-40 rounded-2xl" /> : shown.length === 0 ? (
-            <EmptyState icon={Search} title="Nothing available" text="Try another country or server." />
+            <EmptyState icon={Search} title="Nothing available" text="Try another country or line." />
           ) : (
             <div className="grid sm:grid-cols-2 gap-2.5">
               {shown.map(s => (

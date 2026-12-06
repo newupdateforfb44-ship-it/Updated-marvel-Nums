@@ -5,7 +5,7 @@ import { applyAdjust } from './priceAdjust.js';
 
 /**
  * SMS-Cool: three services on one provider and one API key.
- *  - Buy Number 2: temporary numbers (server -> country -> service)
+ *  - Server II (Buy Number page): temporary numbers (server -> country -> service)
  *  - Temp Email: disposable emails that receive a code
  *  - Rentals: numbers kept for days or months, and per-service rentals
  * The customer's wallet is charged first, then the provider is called. A clear failure refunds at once; an unclear
@@ -304,8 +304,8 @@ export function registerSmsCoolRoutes(app: Express, deps: Deps) {
     res.json({ numbers: ok && c.enabled, email: ok && c.emailEnabled, rental: ok && c.rentalEnabled });
   });
 
-  // ===== Buy Number 2
-  const ng = guard('enabled', 'Buy Number 2');
+  // ===== Server II
+  const ng = guard('enabled', 'Server II');
   app.get('/api/sms/numbers/servers', requireAuth, ng, async (_req, res) => { try { res.json(await serverList()); } catch (e) { fail(res, e); } });
   app.get('/api/sms/numbers/countries', requireAuth, ng, async (req, res) => {
     try { const sv = await okServer(req.query.server); if (!sv) return res.status(400).json({ error: 'Choose a server first.' }); res.json((await countriesFor(sv)).map(c => ({ id: c.id, name: c.name }))); } catch (e) { fail(res, e); }
@@ -346,7 +346,7 @@ export function registerSmsCoolRoutes(app: Express, deps: Deps) {
       });
       if (!r) return;
       db.updateSmsOrder(order.id, { supplierOrderId: String(r.d.order_id), phone: String(r.d.phone || ''), providerCost: Number(r.d.price) || svc.usd, expiresAt: parseDate(r.d.expires_at), status: 'waiting' });
-      addTx(user.id, 'PURCHASE', p.price, 'Buy Number 2: ' + svc.name);
+      addTx(user.id, 'PURCHASE', p.price, 'Server II: ' + svc.name);
       res.json({ ok: true, order: safeNum(db.getSmsOrderById(order.id)!), balance: r.balance });
     } catch (e: any) { console.error('[sms-cool] number buy failed:', e?.message); fail(res, e); }
   });

@@ -8,7 +8,7 @@ import { TermsPage, PrivacyPage, RefundPage, StatusPage } from './pages/LegalPag
 import { LoginPage, SignupPage, ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from './pages/AuthPages';
 import { AppShell } from './components/AppShell';
 import { CustomerOverviewView } from './components/CustomerOverviewView';
-const BuyNumberView = lazy(() => import('./components/BuyNumberView').then(m => ({ default: m.BuyNumberView })));
+const BuyNumberHub = lazy(() => import('./components/BuyNumberHub').then(m => ({ default: m.BuyNumberHub })));
 const ActiveNumbersView = lazy(() => import('./components/ActiveNumbersView').then(m => ({ default: m.ActiveNumbersView })));
 const OrderHistoryView = lazy(() => import('./components/OrderHistoryView').then(m => ({ default: m.OrderHistoryView })));
 const WalletView = lazy(() => import('./components/WalletView').then(m => ({ default: m.WalletView })));
@@ -21,7 +21,6 @@ const AirtimeDataView = lazy(() => import('./components/AirtimeDataView').then(m
 const TutorialsView = lazy(() => import('./components/TutorialsView').then(m => ({ default: m.TutorialsView })));
 const SupportChatView = lazy(() => import('./components/SupportChatView').then(m => ({ default: m.SupportChatView })));
 const ServicesHub = lazy(() => import('./components/ServicesHub').then(m => ({ default: m.ServicesHub })));
-const SmsNumbersView = lazy(() => import('./components/SmsNumbersView').then(m => ({ default: m.SmsNumbersView })));
 const TempEmailView = lazy(() => import('./components/TempEmailView').then(m => ({ default: m.TempEmailView })));
 const RentalView = lazy(() => import('./components/RentalView').then(m => ({ default: m.RentalView })));
 const BoostingView = lazy(() => import('./components/BoostingView').then(m => ({ default: m.BoostingView })));
@@ -325,8 +324,10 @@ function Root() {
                 onNavigate={tab => navigate(tabToPath(tab))}
               />
             )}
-            {path === '/buy' && (
-              <BuyNumberView
+            {(path === '/buy' || path === '/buy2') && (
+              <BuyNumberHub
+                initial={path === '/buy2' ? 'two' : 'one'}
+                onBalanceUpdated={setWalletBalance}
                 user={user}
                 walletBalance={walletBalance}
                 onOpenFundWallet={() => setIsFundWalletOpen(true)}
@@ -353,7 +354,6 @@ function Root() {
             {path === '/telegram-tick' && <TelegramTickView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/websites' && <WebsitesView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} />}
             {path === '/airtime' && <AirtimeDataView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
-            {path === '/buy2' && <SmsNumbersView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/temp-email' && <TempEmailView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/rental' && <RentalView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/wallet' && <WalletView balance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} />}

@@ -8,8 +8,8 @@ import { Deps, newId } from './addons.js';
  * "Restore default" sets it back to zero; the original pricing is never overwritten.
  */
 export const PRICE_PROVIDERS = [
-  { key: 'bn1', label: 'Buy Number 1 (Grizzly SMS)', unit: 'per number' },
-  { key: 'bn2', label: 'Buy Number 2 (SMS-COOL)', unit: 'per number' },
+  { key: 'bn1', label: 'Server I (Grizzly SMS)', unit: 'per number' },
+  { key: 'bn2', label: 'Server II (SMS-COOL)', unit: 'per number' },
   { key: 'email', label: 'Temp Email (SMS-COOL)', unit: 'per email' },
   { key: 'rental', label: 'Rentals (SMS-COOL)', unit: 'per rental' },
   { key: 'boost1', label: 'Boost Server I', unit: 'per 1,000 units' },

@@ -483,7 +483,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
     { group: 'Sell', items: [
       { id: 'market', label: 'Marketplace', icon: Store, badge: null },
       { id: 'logos', label: 'Brand Logos', icon: ImageIcon, badge: null },
-      { id: 'sms', label: 'Numbers 2, Email, Rentals', icon: Smartphone, badge: null },
+      { id: 'sms', label: 'Server II, Email, Rentals', icon: Smartphone, badge: null },
       { id: 'vtu', label: 'Airtime, Data & Cable', icon: Zap, badge: null },
       { id: 'tick', label: 'Telegram Tick', icon: BadgeCheck, badge: null },
       { id: 'websites', label: 'Websites for Sale', icon: Globe, badge: null },

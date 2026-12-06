@@ -39,11 +39,15 @@ export function Select<T extends string>({ value, onChange, options, placeholder
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent | TouchEvent) => { const t = e.target as Node; if (!list.current?.contains(t) && !btn.current?.contains(t)) close(); };
-    const onScroll = (e: Event) => { if (!list.current?.contains(e.target as Node) && window.innerWidth >= 640) close(); };
+    // Opening the search box can scroll the page a little, and on a phone the keyboard changes the window height.
+    // Neither should close the list: only a real scroll of the page, or a change of width, does.
+    const startY = window.scrollY, startW = window.innerWidth;
+    const onScroll = (e: Event) => { if (!list.current?.contains(e.target as Node) && window.innerWidth >= 640 && Math.abs(window.scrollY - startY) > 80) close(); };
+    const onResize = () => { if (window.innerWidth !== startW) close(); };
     document.addEventListener('mousedown', onDown); document.addEventListener('touchstart', onDown);
-    window.addEventListener('scroll', onScroll, true); window.addEventListener('resize', close);
+    window.addEventListener('scroll', onScroll, true); window.addEventListener('resize', onResize);
     const prev = document.body.style.overflow; if (window.innerWidth < 640) document.body.style.overflow = 'hidden';
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('touchstart', onDown); window.removeEventListener('scroll', onScroll, true); window.removeEventListener('resize', close); document.body.style.overflow = prev; };
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('touchstart', onDown); window.removeEventListener('scroll', onScroll, true); window.removeEventListener('resize', onResize); document.body.style.overflow = prev; };
   }, [open, close]);
 
   useLayoutEffect(() => { if (open) list.current?.querySelector<HTMLElement>('[data-hi="true"]')?.scrollIntoView({ block: 'nearest' }); }, [open, hi]);
@@ -78,7 +82,7 @@ export function Select<T extends string>({ value, onChange, options, placeholder
             {showSearch && (
               <div className="p-2 border-b border-slate-800 relative">
                 <Search className="w-4 h-4 text-slate-500 absolute left-5 top-1/2 -translate-y-1/2" />
-                <input autoFocus value={q} onChange={e => { setQ(e.target.value); setHi(0); }} placeholder="Search" className="w-full rounded-lg bg-slate-950 border border-slate-800 focus:border-emerald-500 outline-none pl-9 pr-3 py-2 text-sm text-slate-50 placeholder:text-slate-500" />
+                <input ref={el => { if (el && !el.dataset.f) { el.dataset.f = '1'; el.focus({ preventScroll: true }); } }} value={q} onChange={e => { setQ(e.target.value); setHi(0); }} placeholder="Search" className="w-full rounded-lg bg-slate-950 border border-slate-800 focus:border-emerald-500 outline-none pl-9 pr-3 py-2 text-sm text-slate-50 placeholder:text-slate-500" />
               </div>
             )}
             <div className="overflow-y-auto p-1.5">
