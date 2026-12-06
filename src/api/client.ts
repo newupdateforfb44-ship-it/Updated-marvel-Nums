@@ -323,6 +323,12 @@ export const api = {
     post<T = any>(path: string, body?: unknown) { return request<T>('/sms' + path, { method: 'POST', body: JSON.stringify(body ?? {}) }); }
   },
 
+  // Airtime, data and cable TV
+  vtu: {
+    get<T = any>(path: string) { return request<T>('/vtu' + path); },
+    post<T = any>(path: string, body?: unknown) { return request<T>('/vtu' + path, { method: 'POST', body: JSON.stringify(body ?? {}) }); }
+  },
+
   // Brand logos (public list)
   async getBrandLogos() { return request<{ logos: { id: string; keyword: string; url: string }[] }>('/brand-logos'); },
 
@@ -378,6 +384,13 @@ export const api = {
 
     async saveBrandLogo(keyword: string, image: string) { return request<{ success: boolean; logos: { id: string; keyword: string; url: string }[] }>('/admin/brand-logos', { method: 'POST', body: JSON.stringify({ keyword, image }) }); },
     async deleteBrandLogo(id: string) { return request<{ success: boolean; logos: { id: string; keyword: string; url: string }[] }>(`/admin/brand-logos/${id}`, { method: 'DELETE' }); },
+    async vtuConfig() { return request<any>('/admin/vtu/config'); },
+    async vtuSaveConfig(body: Record<string, unknown>) { return request<any>('/admin/vtu/config', { method: 'POST', body: JSON.stringify(body) }); },
+    async vtuServices(type: 'data' | 'tv') { return request<{ services: { id: string; name: string }[] }>(`/admin/vtu/services?type=${type}`); },
+    async vtuPlans(kind: 'data' | 'cable', serviceId: string) { return request<{ plans: any[] }>(`/admin/vtu/plans?kind=${kind}&service_id=${encodeURIComponent(serviceId)}`); },
+    async vtuOverride(body: Record<string, unknown>) { return request<{ ok: boolean }>('/admin/vtu/override', { method: 'POST', body: JSON.stringify(body) }); },
+    async vtuOrders(reviewOnly = false) { return request<any[]>(`/admin/vtu/orders${reviewOnly ? '?status=review' : ''}`); },
+    async vtuResolve(id: string, action: 'success' | 'refund') { return request<{ ok: boolean }>(`/admin/vtu/orders/${id}/resolve`, { method: 'POST', body: JSON.stringify({ action }) }); },
     async smsStatus() { return request<any>('/admin/sms/status'); },
     async smsOrders() { return request<any[]>('/admin/sms/orders'); },
     async smsSaveConfig(body: Record<string, unknown>) { return request<any>('/admin/sms/config', { method: 'PUT', body: JSON.stringify(body) }); },

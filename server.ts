@@ -22,6 +22,7 @@ import { registerBoostRoutes, startBoostPoller } from './server/boost.js';
 import { registerMarketRoutes, startMarketPoller } from './server/market.js';
 import { registerDatabaseRoutes } from './server/databaseRoutes.js';
 import { registerSmsCoolRoutes } from './server/smscool.js';
+import { registerVtuRoutes } from './server/vtu.js';
 import { runLegacyImport, legacyDataAvailable } from './server/legacyImport.js';
 import { mongoConfigured } from './server/mongo.js';
 import { parseRange, buildReport, ordersInRange, ordersCsv, lagosToday } from './server/reports.js';
@@ -1794,6 +1795,7 @@ registerBoostRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit }
 registerMarketRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
 registerDatabaseRoutes(app, { requireAdmin, audit });
 registerSmsCoolRoutes(app, { requireAuth, requireAdmin, audit });
+registerVtuRoutes(app, { requireAuth, requireAdmin, audit });
 
 // =====================================================================
 // REPORTS, ORDER LOOKUP, MANUAL REFUNDS, BOT ACCESS

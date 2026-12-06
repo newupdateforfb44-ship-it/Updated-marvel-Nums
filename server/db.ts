@@ -255,6 +255,22 @@ export interface SmsOrder {
   renewals?: { price: number; hours: number; at: number }[];
 }
 
+/** Airtime, data and cable TV bought through VTUGATE. */
+export interface VtuOrder {
+  id: string;
+  userId: string;
+  kind: 'airtime' | 'data' | 'cable';
+  target: string;              // phone number or smartcard number
+  label: string;
+  charged: number;             // what the customer paid (₦)
+  cost: number;                // what the provider charges us (₦)
+  status: 'pending' | 'success' | 'failed' | 'review';
+  ref: string;                 // purchase reference; also sent to the provider so it never buys twice
+  providerRef: string;
+  providerMessage: string;
+  createdAt: number;
+}
+
 export type MarketOrderStatus = 'DELIVERED' | 'REVIEW' | 'REFUNDED';
 export interface MarketOrder {
   id: string;
@@ -409,6 +425,7 @@ export interface DatabaseSchema {
   marketOrders: MarketOrder[];
   marketCatalog: MarketCatalogSnapshot[];
   smsOrders: SmsOrder[];
+  vtuOrders: VtuOrder[];
 }
 
 const DB_DIR = path.join(process.cwd(), 'data');
@@ -451,11 +468,11 @@ const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [];
 
 type CollectionName =
   | 'users' | 'orders' | 'fundingRequests' | 'transactions'
-  | 'paymentMethods' | 'notifications' | 'diagnosticsLogs' | 'auditLogs' | 'gatewayPayments' | 'products' | 'productPurchases' | 'boostOrders' | 'marketProducts' | 'marketStock' | 'marketOrders' | 'marketCatalog' | 'smsOrders';
+  | 'paymentMethods' | 'notifications' | 'diagnosticsLogs' | 'auditLogs' | 'gatewayPayments' | 'products' | 'productPurchases' | 'boostOrders' | 'marketProducts' | 'marketStock' | 'marketOrders' | 'marketCatalog' | 'smsOrders' | 'vtuOrders';
 
 const COLLECTIONS: CollectionName[] = [
   'users', 'orders', 'fundingRequests', 'transactions',
-  'paymentMethods', 'notifications', 'diagnosticsLogs', 'auditLogs', 'gatewayPayments', 'products', 'productPurchases', 'boostOrders', 'marketProducts', 'marketStock', 'marketOrders', 'marketCatalog', 'smsOrders'
+  'paymentMethods', 'notifications', 'diagnosticsLogs', 'auditLogs', 'gatewayPayments', 'products', 'productPurchases', 'boostOrders', 'marketProducts', 'marketStock', 'marketOrders', 'marketCatalog', 'smsOrders', 'vtuOrders'
 ];
 const KEY_PREFIX = process.env.REDIS_KEY_PREFIX || 'mn';
 const SETTINGS_KEY = `${KEY_PREFIX}:settings`;
@@ -488,7 +505,8 @@ class Database {
     marketStock: [],
     marketCatalog: [],
     marketOrders: [],
-    smsOrders: []
+    smsOrders: [],
+    vtuOrders: []
   };
   private saveTimeout: NodeJS.Timeout | null = null;
   private flushing: Promise<void> | null = null;
@@ -594,6 +612,14 @@ class Database {
   }
   public getMarketOrdersByUser(userId: string): MarketOrder[] { return this.data.marketOrders.filter(o => o.userId === userId).sort((a, b) => b.createdAt - a.createdAt); }
   public addMarketOrder(o: MarketOrder) { this.data.marketOrders.push(o); this.save(); }
+
+  // ---- VTU orders (airtime, data, cable TV)
+  public getVtuOrders(): VtuOrder[] { return [...this.data.vtuOrders].sort((a, b) => b.createdAt - a.createdAt); }
+  public getVtuOrderById(id: string): VtuOrder | undefined { return this.data.vtuOrders.find(o => o.id === id); }
+  public getVtuOrderByRef(ref: string): VtuOrder | undefined { return this.data.vtuOrders.find(o => o.ref === ref); }
+  public getVtuOrdersByUser(userId: string): VtuOrder[] { return this.data.vtuOrders.filter(o => o.userId === userId).sort((a, b) => b.createdAt - a.createdAt); }
+  public addVtuOrder(o: VtuOrder) { this.data.vtuOrders.push(o); this.save(); }
+  public updateVtuOrder(id: string, patch: Partial<VtuOrder>) { const o = this.data.vtuOrders.find(x => x.id === id); if (!o) return; Object.assign(o, patch); this.save(); }
 
   // ---- SMS-Cool orders (numbers, emails, rentals)
   public getSmsOrders(): SmsOrder[] { return [...this.data.smsOrders].sort((a, b) => b.createdAt - a.createdAt); }
@@ -1114,6 +1140,7 @@ class Database {
       marketStock: this.data.marketStock,
       marketOrders: this.data.marketOrders,
       smsOrders: this.data.smsOrders,
+      vtuOrders: this.data.vtuOrders,
       settings
     };
   }

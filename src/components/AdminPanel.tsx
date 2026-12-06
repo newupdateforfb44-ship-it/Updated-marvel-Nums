@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
+  Zap,
   Database,
   Smartphone,
   Menu,
@@ -51,6 +52,7 @@ import { AdminMarket } from './AdminMarket';
 import { AdminLogos } from './AdminLogos';
 import { AdminDatabase } from './AdminDatabase';
 import { AdminSms } from './AdminSms';
+import { AdminVtu } from './AdminVtu';
 import { AdminStats, AdminSettings, FundingRequest, Order, User, PaymentMethod, DiagnosticsLog } from '../types';
 
 interface AdminPanelProps {
@@ -68,7 +70,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
 
   // Active Admin Tab
   const [adminTab, setAdminTab] = useState<
-    'dashboard' | 'reports' | 'lookup' | 'bot' | 'pictures' | 'tools' | 'boost' | 'market' | 'logos' | 'funding' | 'customers' | 'orders' | 'methods' | 'servers' | 'diagnostics' | 'telegram' | 'support' | 'gateways' | 'activity' | 'security' | 'database' | 'sms'
+    'dashboard' | 'reports' | 'lookup' | 'bot' | 'pictures' | 'tools' | 'boost' | 'market' | 'logos' | 'funding' | 'customers' | 'orders' | 'methods' | 'servers' | 'diagnostics' | 'telegram' | 'support' | 'gateways' | 'activity' | 'security' | 'database' | 'sms' | 'vtu'
   >('dashboard');
 
   // State
@@ -464,6 +466,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
       { id: 'market', label: 'Marketplace', icon: Store, badge: null },
       { id: 'logos', label: 'Brand Logos', icon: ImageIcon, badge: null },
       { id: 'sms', label: 'Numbers 2, Email, Rentals', icon: Smartphone, badge: null },
+      { id: 'vtu', label: 'Airtime, Data & Cable', icon: Zap, badge: null },
       { id: 'boost', label: 'Boosting', icon: Rocket, badge: null },
       { id: 'pictures', label: 'Working Pictures', icon: ImageIcon, badge: null },
       { id: 'tools', label: 'Tools', icon: Wrench, badge: null },
@@ -1267,6 +1270,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
           {adminTab === 'boost' && <AdminBoost onFeedback={setFeedback} />}
           {adminTab === 'market' && <AdminMarket onFeedback={setFeedback} />}
           {adminTab === 'logos' && <AdminLogos onFeedback={setFeedback} />}
+          {adminTab === 'vtu' && <AdminVtu onFeedback={setFeedback} />}
           {adminTab === 'sms' && <AdminSms onFeedback={setFeedback} />}
           {adminTab === 'database' && <AdminDatabase onFeedback={setFeedback} />}
 

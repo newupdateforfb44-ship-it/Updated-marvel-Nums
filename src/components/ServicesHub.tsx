@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { LayoutGrid, Smartphone, Mail, CalendarClock, ChevronRight } from 'lucide-react';
+import { LayoutGrid, Smartphone, Mail, CalendarClock, Zap, ChevronRight } from 'lucide-react';
 import { Page, PageHeader, WalletChip, EmptyState } from './ui/PageKit';
 import { Link } from '../router';
 import { api } from '../api/client';
@@ -7,6 +7,7 @@ import { api } from '../api/client';
 /** Every extra service in one place. A service appears here only when the admin has switched it on. */
 interface Item { to: string; title: string; text: string; icon: React.ElementType; flag: string }
 const ITEMS: Item[] = [
+  { to: '/airtime', title: 'Airtime, Data & Cable', text: 'Top up airtime and data, and pay for cable TV.', icon: Zap, flag: 'vtu' },
   { to: '/buy2', title: 'Buy Number 2', text: 'More servers and countries for verification codes.', icon: Smartphone, flag: 'numbers' },
   { to: '/temp-email', title: 'Temp Email', text: 'A disposable email that receives your code.', icon: Mail, flag: 'email' },
   { to: '/rental', title: 'Rent a Number', text: 'Keep a number for days or months.', icon: CalendarClock, flag: 'rental' }
@@ -14,7 +15,11 @@ const ITEMS: Item[] = [
 
 export const ServicesHub: React.FC<{ walletBalance: number; onOpenFundWallet: () => void }> = ({ walletBalance, onOpenFundWallet }) => {
   const [flags, setFlags] = useState<Record<string, boolean> | null>(null);
-  useEffect(() => { api.sms.get<Record<string, boolean>>('/enabled').then(setFlags).catch(() => setFlags({})); }, []);
+  useEffect(() => {
+    Promise.allSettled([api.sms.get<Record<string, boolean>>('/enabled'), api.vtu.get<{ enabled: boolean }>('/status')]).then(([a, b]) => {
+      setFlags({ ...(a.status === 'fulfilled' ? a.value : {}), vtu: b.status === 'fulfilled' ? !!b.value.enabled : false });
+    });
+  }, []);
   const shown = ITEMS.filter(i => flags?.[i.flag]);
   return (
     <Page narrow>
