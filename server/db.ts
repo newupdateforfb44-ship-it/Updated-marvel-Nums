@@ -271,6 +271,22 @@ export interface VtuOrder {
   createdAt: number;
 }
 
+/** Telegram Tick: packages the admin sells, and the orders the admin completes by hand. */
+export interface TickPackage { id: string; months: number; label: string; price: number; active: boolean; sortOrder: number; createdAt: number }
+export interface TickOrder {
+  id: string; ref: string; userId: string; userName: string; userEmail: string;
+  username: string;            // the Telegram username to verify (no @)
+  packageId: string; months: number; price: number;
+  status: 'processing' | 'completed' | 'cancelled';
+  adminNote: string; refunded: boolean; completedAt: number | null; createdAt: number; updatedAt: number;
+}
+/** A ready-made website the admin lists for sale. */
+export interface WebsiteListing {
+  id: string; title: string; description: string; price: number;
+  customerPanelUrl: string; adminPanelUrl: string; demoNote: string; imageUrl: string;
+  sold: boolean; published: boolean; sortOrder: number; createdAt: number; updatedAt: number;
+}
+
 export type MarketOrderStatus = 'DELIVERED' | 'REVIEW' | 'REFUNDED';
 export interface MarketOrder {
   id: string;
@@ -426,6 +442,9 @@ export interface DatabaseSchema {
   marketCatalog: MarketCatalogSnapshot[];
   smsOrders: SmsOrder[];
   vtuOrders: VtuOrder[];
+  tickPackages: TickPackage[];
+  tickOrders: TickOrder[];
+  websites: WebsiteListing[];
 }
 
 const DB_DIR = path.join(process.cwd(), 'data');
@@ -468,11 +487,11 @@ const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [];
 
 type CollectionName =
   | 'users' | 'orders' | 'fundingRequests' | 'transactions'
-  | 'paymentMethods' | 'notifications' | 'diagnosticsLogs' | 'auditLogs' | 'gatewayPayments' | 'products' | 'productPurchases' | 'boostOrders' | 'marketProducts' | 'marketStock' | 'marketOrders' | 'marketCatalog' | 'smsOrders' | 'vtuOrders';
+  | 'paymentMethods' | 'notifications' | 'diagnosticsLogs' | 'auditLogs' | 'gatewayPayments' | 'products' | 'productPurchases' | 'boostOrders' | 'marketProducts' | 'marketStock' | 'marketOrders' | 'marketCatalog' | 'smsOrders' | 'vtuOrders' | 'tickPackages' | 'tickOrders' | 'websites';
 
 const COLLECTIONS: CollectionName[] = [
   'users', 'orders', 'fundingRequests', 'transactions',
-  'paymentMethods', 'notifications', 'diagnosticsLogs', 'auditLogs', 'gatewayPayments', 'products', 'productPurchases', 'boostOrders', 'marketProducts', 'marketStock', 'marketOrders', 'marketCatalog', 'smsOrders', 'vtuOrders'
+  'paymentMethods', 'notifications', 'diagnosticsLogs', 'auditLogs', 'gatewayPayments', 'products', 'productPurchases', 'boostOrders', 'marketProducts', 'marketStock', 'marketOrders', 'marketCatalog', 'smsOrders', 'vtuOrders', 'tickPackages', 'tickOrders', 'websites'
 ];
 const KEY_PREFIX = process.env.REDIS_KEY_PREFIX || 'mn';
 const SETTINGS_KEY = `${KEY_PREFIX}:settings`;
@@ -506,7 +525,10 @@ class Database {
     marketCatalog: [],
     marketOrders: [],
     smsOrders: [],
-    vtuOrders: []
+    vtuOrders: [],
+    tickPackages: [],
+    tickOrders: [],
+    websites: []
   };
   private saveTimeout: NodeJS.Timeout | null = null;
   private flushing: Promise<void> | null = null;
@@ -612,6 +634,25 @@ class Database {
   }
   public getMarketOrdersByUser(userId: string): MarketOrder[] { return this.data.marketOrders.filter(o => o.userId === userId).sort((a, b) => b.createdAt - a.createdAt); }
   public addMarketOrder(o: MarketOrder) { this.data.marketOrders.push(o); this.save(); }
+
+  // ---- Telegram Tick
+  public getTickPackages(): TickPackage[] { return [...this.data.tickPackages].sort((a, b) => a.sortOrder - b.sortOrder || a.months - b.months); }
+  public getTickPackageById(id: string) { return this.data.tickPackages.find(p => p.id === id); }
+  public addTickPackage(p: TickPackage) { this.data.tickPackages.push(p); this.save(); }
+  public updateTickPackage(id: string, patch: Partial<TickPackage>) { const p = this.data.tickPackages.find(x => x.id === id); if (!p) return undefined; Object.assign(p, patch); this.save(); return p; }
+  public deleteTickPackage(id: string) { const n = this.data.tickPackages.length; this.data.tickPackages = this.data.tickPackages.filter(p => p.id !== id); if (this.data.tickPackages.length !== n) this.save(); return this.data.tickPackages.length !== n; }
+  public getTickOrders(): TickOrder[] { return [...this.data.tickOrders].sort((a, b) => b.createdAt - a.createdAt); }
+  public getTickOrderById(id: string) { return this.data.tickOrders.find(o => o.id === id); }
+  public getTickOrdersByUser(userId: string) { return this.data.tickOrders.filter(o => o.userId === userId).sort((a, b) => b.createdAt - a.createdAt); }
+  public addTickOrder(o: TickOrder) { this.data.tickOrders.push(o); this.save(); }
+  public updateTickOrder(id: string, patch: Partial<TickOrder>) { const o = this.data.tickOrders.find(x => x.id === id); if (!o) return undefined; Object.assign(o, patch, { updatedAt: Date.now() }); this.save(); return o; }
+
+  // ---- Websites for sale
+  public getWebsites(): WebsiteListing[] { return [...this.data.websites].sort((a, b) => a.sortOrder - b.sortOrder || b.createdAt - a.createdAt); }
+  public getWebsiteById(id: string) { return this.data.websites.find(w => w.id === id); }
+  public addWebsite(w: WebsiteListing) { this.data.websites.push(w); this.save(); }
+  public updateWebsite(id: string, patch: Partial<WebsiteListing>) { const w = this.data.websites.find(x => x.id === id); if (!w) return undefined; Object.assign(w, patch, { updatedAt: Date.now() }); this.save(); return w; }
+  public deleteWebsite(id: string) { const n = this.data.websites.length; this.data.websites = this.data.websites.filter(w => w.id !== id); if (this.data.websites.length !== n) this.save(); return this.data.websites.length !== n; }
 
   // ---- VTU orders (airtime, data, cable TV)
   public getVtuOrders(): VtuOrder[] { return [...this.data.vtuOrders].sort((a, b) => b.createdAt - a.createdAt); }
@@ -1141,6 +1182,9 @@ class Database {
       marketOrders: this.data.marketOrders,
       smsOrders: this.data.smsOrders,
       vtuOrders: this.data.vtuOrders,
+      tickPackages: this.data.tickPackages,
+      tickOrders: this.data.tickOrders,
+      websites: this.data.websites,
       settings
     };
   }

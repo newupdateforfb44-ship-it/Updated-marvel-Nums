@@ -15,6 +15,8 @@ const WalletView = lazy(() => import('./components/WalletView').then(m => ({ def
 const ProfileView = lazy(() => import('./components/ProfileView').then(m => ({ default: m.ProfileView })));
 const ShopView = lazy(() => import('./components/ShopView').then(m => ({ default: m.ShopView })));
 const MarketplaceView = lazy(() => import('./components/MarketplaceView').then(m => ({ default: m.MarketplaceView })));
+const TelegramTickView = lazy(() => import('./components/TelegramTickView').then(m => ({ default: m.TelegramTickView })));
+const WebsitesView = lazy(() => import('./components/WebsitesView').then(m => ({ default: m.WebsitesView })));
 const AirtimeDataView = lazy(() => import('./components/AirtimeDataView').then(m => ({ default: m.AirtimeDataView })));
 const ServicesHub = lazy(() => import('./components/ServicesHub').then(m => ({ default: m.ServicesHub })));
 const SmsNumbersView = lazy(() => import('./components/SmsNumbersView').then(m => ({ default: m.SmsNumbersView })));
@@ -53,7 +55,7 @@ const PAGE_META: Record<string, [string, string]> = {
   '/login': ['Sign in', 'Sign in to buy numbers, track orders and manage your wallet.'],
   '/signup': ['Create account', 'Create a free account and receive your first verification code in minutes.']
 };
-const CUSTOMER_ROUTES = ['/dashboard', '/buy', '/numbers', '/orders', '/marketplace', '/pictures', '/tools', '/boosting', '/more', '/airtime', '/buy2', '/temp-email', '/rental', '/wallet', '/profile'];
+const CUSTOMER_ROUTES = ['/dashboard', '/buy', '/numbers', '/orders', '/marketplace', '/pictures', '/tools', '/boosting', '/more', '/airtime', '/telegram-tick', '/websites', '/buy2', '/temp-email', '/rental', '/wallet', '/profile'];
 const AUTH_ROUTES = ['/login', '/signup', '/forgot-password', '/reset-password', '/verify-email'];
 
 const NotFound: React.FC = () => (
@@ -343,6 +345,8 @@ function Root() {
             {path === '/tools' && <ShopView category="tool" walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/boosting' && <BoostingView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/more' && <ServicesHub walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} />}
+            {path === '/telegram-tick' && <TelegramTickView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
+            {path === '/websites' && <WebsitesView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} />}
             {path === '/airtime' && <AirtimeDataView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/buy2' && <SmsNumbersView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/temp-email' && <TempEmailView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}

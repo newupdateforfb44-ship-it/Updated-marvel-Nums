@@ -84,3 +84,15 @@ export async function testTelegramConnection(botToken: string, chatId: string): 
 function escapeMarkdown(text: string): string {
   return text.replace(/[_*[\]()~`>#+\-=|{}.!]/g, '\\$&');
 }
+
+/** A plain text message to the admin's Telegram chat (used for new Telegram Tick orders). Never throws. */
+export async function sendTelegramText(text: string): Promise<void> {
+  const settings = db.getSettings();
+  if (!settings.telegramEnabled || !settings.telegramBotToken || !settings.telegramChatId) return;
+  try {
+    await fetch(`https://api.telegram.org/bot${settings.telegramBotToken.trim()}/sendMessage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: settings.telegramChatId.trim(), text })
+    });
+  } catch (err) { console.error('Failed to dispatch Telegram message:', err); }
+}

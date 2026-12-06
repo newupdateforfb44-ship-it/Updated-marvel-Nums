@@ -323,6 +323,9 @@ export const api = {
     post<T = any>(path: string, body?: unknown) { return request<T>('/sms' + path, { method: 'POST', body: JSON.stringify(body ?? {}) }); }
   },
 
+  /** Generic call for the newer services (Telegram Tick, Websites). */
+  async raw<T = any>(path: string, method = 'GET', body?: unknown) { return request<T>(path, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }); },
+
   // Airtime, data and cable TV
   vtu: {
     get<T = any>(path: string) { return request<T>('/vtu' + path); },
