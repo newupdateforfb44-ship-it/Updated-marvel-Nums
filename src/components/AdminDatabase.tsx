@@ -19,14 +19,21 @@ export const AdminDatabase: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }
   const [busy, setBusy] = useState(false);
   const [legacy, setLegacy] = useState<{ waiting: number; last: { users: number; usersSkipped: number; transactions: number; purchases: number; at: number } | null } | null>(null);
   const [importing, setImporting] = useState(false);
-  const [cat, setCat] = useState<{ waiting: number; last: LegacyCatalogResult | null } | null>(null);
+  const [cat, setCat] = useState<{ waiting: number; last: LegacyCatalogResult | null; categories: { name: string; count: number }[] } | null>(null);
+  const [picks, setPicks] = useState<string[]>([]);
   const [importingCat, setImportingCat] = useState(false);
-  const loadCat = useCallback(() => { api.admin.getLegacyCatalogStatus().then(r => setCat({ waiting: r.waiting, last: r.last })).catch(() => {}); }, []);
+  const loadCat = useCallback(() => {
+    api.admin.getLegacyCatalogStatus().then(r => {
+      setCat({ waiting: r.waiting, last: r.last, categories: r.categories || [] });
+      // Pre-tick the saved choice; the first time, tick categories whose name looks like pictures.
+      setPicks(r.pictureCategories ?? (r.categories || []).filter(c => /pic|photo|image|screenshot/i.test(c.name)).map(c => c.name));
+    }).catch(() => {});
+  }, []);
   useEffect(() => { loadCat(); }, [loadCat]);
   const importCatalog = async () => {
     setImportingCat(true);
     try {
-      const r = (await api.admin.importLegacyCatalog()).result;
+      const r = (await api.admin.importLegacyCatalog(picks)).result;
       onFeedback({ type: 'success', message: `Done: ${r.manualProducts} marketplace products, ${r.pictures} pictures, ${r.tools} tools added.` });
       loadCat();
     } catch (e: any) { onFeedback({ type: 'error', message: e.message || 'Import failed.' }); }
@@ -152,6 +159,23 @@ export const AdminDatabase: React.FC<{ onFeedback: Feedback }> = ({ onFeedback }
                   {cat.last.routes.map((x, i) => (
                     <div key={i} className="flex items-center justify-between gap-2 px-3 py-2"><span className="text-slate-300 truncate">{x.category}</span><span className="text-slate-400 shrink-0">{x.count} → {x.to}</span></div>
                   ))}
+                </div>
+              )}
+              {cat.categories.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-xs font-bold text-slate-300">Which of these are working pictures?</div>
+                  <p className="text-[11px] text-slate-500">Tap every old category that should go to the Pictures page. Everything else goes to Marketplace or Tools.</p>
+                  <div className="flex flex-wrap gap-2">
+                    {cat.categories.map(c => {
+                      const on = picks.includes(c.name);
+                      return (
+                        <button key={c.name} type="button" onClick={() => setPicks(p => on ? p.filter(x => x !== c.name) : [...p, c.name])}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${on ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'}`}>
+                          {on ? '✓ ' : ''}{c.name} <span className="opacity-70">({c.count})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
               <p className="text-[11px] text-slate-500">Only items still in stock are brought over, and nothing is ever duplicated, so it is safe to run again.</p>
