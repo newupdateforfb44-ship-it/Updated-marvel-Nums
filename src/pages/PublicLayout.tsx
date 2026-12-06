@@ -59,7 +59,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode; loggedIn?: bool
               </Link>
             ) : (
               <>
-                <InstallButton brand={brandName} label="Install app" className="hidden lg:inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-500/10 rounded-lg" />
+                <InstallButton brand={brandName} label="Install app" className="inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-500/10 rounded-lg" />
                 <Link to="/login" className="px-4 py-2 text-sm font-semibold text-slate-300 hover:text-slate-50">Sign in</Link>
                 <Link to="/signup" className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold transition-colors">
                   Create account
