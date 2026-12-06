@@ -231,6 +231,30 @@ export interface MarketStockItem {
 /** Saved copy of one provider's catalog, so the Marketplace opens instantly without waiting for the provider. */
 export interface MarketCatalogSnapshot { id: string; at: number; items: { id: string; name: string; category: string; price: number; stock: number | null; inStock: boolean }[]; }
 
+/** One record type for everything bought through SMS-Cool: temporary numbers, temp emails and rentals. */
+export interface SmsOrder {
+  id: string;
+  kind: 'number' | 'email' | 'rental' | 'perservice';
+  userId: string;
+  ref: string;                 // the customer's purchase reference, so a double tap can never buy twice
+  price: number;               // what the customer paid (₦)
+  providerCost: number;        // what the provider charged (US$)
+  status: string;
+  debited: boolean;
+  refunded: boolean;
+  lastError: string;
+  createdAt: number;
+  updatedAt: number;
+  // numbers
+  server?: number; supplierOrderId?: string; countryCode?: string; countryName?: string; serviceId?: string; serviceName?: string;
+  phone?: string; sms?: string | null; resends?: number; expiresAt?: number | null;
+  // emails
+  emailId?: string; email?: string; code?: string | null; domain?: string; site?: string;
+  // rentals
+  provider?: number; supplierId?: string; durationHours?: number; durationPreset?: string; smsCount?: number;
+  renewals?: { price: number; hours: number; at: number }[];
+}
+
 export type MarketOrderStatus = 'DELIVERED' | 'REVIEW' | 'REFUNDED';
 export interface MarketOrder {
   id: string;
@@ -384,6 +408,7 @@ export interface DatabaseSchema {
   marketStock: MarketStockItem[];
   marketOrders: MarketOrder[];
   marketCatalog: MarketCatalogSnapshot[];
+  smsOrders: SmsOrder[];
 }
 
 const DB_DIR = path.join(process.cwd(), 'data');
@@ -426,11 +451,11 @@ const DEFAULT_PAYMENT_METHODS: PaymentMethod[] = [];
 
 type CollectionName =
   | 'users' | 'orders' | 'fundingRequests' | 'transactions'
-  | 'paymentMethods' | 'notifications' | 'diagnosticsLogs' | 'auditLogs' | 'gatewayPayments' | 'products' | 'productPurchases' | 'boostOrders' | 'marketProducts' | 'marketStock' | 'marketOrders' | 'marketCatalog';
+  | 'paymentMethods' | 'notifications' | 'diagnosticsLogs' | 'auditLogs' | 'gatewayPayments' | 'products' | 'productPurchases' | 'boostOrders' | 'marketProducts' | 'marketStock' | 'marketOrders' | 'marketCatalog' | 'smsOrders';
 
 const COLLECTIONS: CollectionName[] = [
   'users', 'orders', 'fundingRequests', 'transactions',
-  'paymentMethods', 'notifications', 'diagnosticsLogs', 'auditLogs', 'gatewayPayments', 'products', 'productPurchases', 'boostOrders', 'marketProducts', 'marketStock', 'marketOrders', 'marketCatalog'
+  'paymentMethods', 'notifications', 'diagnosticsLogs', 'auditLogs', 'gatewayPayments', 'products', 'productPurchases', 'boostOrders', 'marketProducts', 'marketStock', 'marketOrders', 'marketCatalog', 'smsOrders'
 ];
 const KEY_PREFIX = process.env.REDIS_KEY_PREFIX || 'mn';
 const SETTINGS_KEY = `${KEY_PREFIX}:settings`;
@@ -462,7 +487,8 @@ class Database {
     marketProducts: [],
     marketStock: [],
     marketCatalog: [],
-    marketOrders: []
+    marketOrders: [],
+    smsOrders: []
   };
   private saveTimeout: NodeJS.Timeout | null = null;
   private flushing: Promise<void> | null = null;
@@ -568,6 +594,17 @@ class Database {
   }
   public getMarketOrdersByUser(userId: string): MarketOrder[] { return this.data.marketOrders.filter(o => o.userId === userId).sort((a, b) => b.createdAt - a.createdAt); }
   public addMarketOrder(o: MarketOrder) { this.data.marketOrders.push(o); this.save(); }
+
+  // ---- SMS-Cool orders (numbers, emails, rentals)
+  public getSmsOrders(): SmsOrder[] { return [...this.data.smsOrders].sort((a, b) => b.createdAt - a.createdAt); }
+  public getSmsOrderById(id: string): SmsOrder | undefined { return this.data.smsOrders.find(o => o.id === id); }
+  public getSmsOrderByRef(ref: string): SmsOrder | undefined { return this.data.smsOrders.find(o => o.ref === ref); }
+  public getSmsOrdersByUser(userId: string): SmsOrder[] { return this.data.smsOrders.filter(o => o.userId === userId).sort((a, b) => b.createdAt - a.createdAt); }
+  public addSmsOrder(o: SmsOrder) { this.data.smsOrders.push(o); this.save(); }
+  public updateSmsOrder(id: string, patch: Partial<SmsOrder>) {
+    const o = this.data.smsOrders.find(x => x.id === id); if (!o) return;
+    Object.assign(o, patch, { updatedAt: Date.now() }); this.save();
+  }
   public updateMarketOrder(id: string, u: Partial<MarketOrder>): MarketOrder | undefined {
     const o = this.getMarketOrderById(id); if (!o) return undefined; Object.assign(o, u); this.save(); return o;
   }
@@ -1076,6 +1113,7 @@ class Database {
       marketProducts: this.data.marketProducts,
       marketStock: this.data.marketStock,
       marketOrders: this.data.marketOrders,
+      smsOrders: this.data.smsOrders,
       settings
     };
   }

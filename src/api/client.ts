@@ -317,6 +317,12 @@ export const api = {
     return request<{ success: boolean; newBalance: number; purchase: ShopPurchase }>(`/products/${id}/buy`, { method: 'POST' });
   },
 
+  // SMS-Cool services (Buy Number 2, Temp Email, Rentals)
+  sms: {
+    get<T = any>(path: string) { return request<T>('/sms' + path); },
+    post<T = any>(path: string, body?: unknown) { return request<T>('/sms' + path, { method: 'POST', body: JSON.stringify(body ?? {}) }); }
+  },
+
   // Brand logos (public list)
   async getBrandLogos() { return request<{ logos: { id: string; keyword: string; url: string }[] }>('/brand-logos'); },
 
@@ -372,6 +378,12 @@ export const api = {
 
     async saveBrandLogo(keyword: string, image: string) { return request<{ success: boolean; logos: { id: string; keyword: string; url: string }[] }>('/admin/brand-logos', { method: 'POST', body: JSON.stringify({ keyword, image }) }); },
     async deleteBrandLogo(id: string) { return request<{ success: boolean; logos: { id: string; keyword: string; url: string }[] }>(`/admin/brand-logos/${id}`, { method: 'DELETE' }); },
+    async smsStatus() { return request<any>('/admin/sms/status'); },
+    async smsOrders() { return request<any[]>('/admin/sms/orders'); },
+    async smsSaveConfig(body: Record<string, unknown>) { return request<any>('/admin/sms/config', { method: 'PUT', body: JSON.stringify(body) }); },
+    async smsBalance() { return request<{ balance: number; balanceUsd: number }>('/admin/sms/balance'); },
+    async smsBrowse(server?: number, country?: string) { return request<any>(`/admin/sms/browse?${new URLSearchParams({ ...(server ? { server: String(server) } : {}), ...(country ? { country } : {}) }).toString()}`); },
+    async smsRefund(id: string) { return request<{ ok: boolean; refunded: number }>(`/admin/sms/orders/${id}/refund`, { method: 'POST' }); },
     async getDatabaseStatus() { return request<DatabaseStatus>('/admin/database'); },
     async getLegacyStatus() { return request<{ configured: boolean; waiting: number; last: { users: number; usersSkipped: number; transactions: number; purchases: number; at: number } | null }>('/admin/database/legacy'); },
     async importLegacy() { return request<{ success: boolean; result: { users: number; usersSkipped: number; transactions: number; purchases: number; at: number } }>('/admin/database/import-legacy', { method: 'POST' }); },

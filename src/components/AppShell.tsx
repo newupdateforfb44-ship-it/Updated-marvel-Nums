@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard, PhoneCall, MessageSquareText, Clock, Wallet, UserRound, Bell, Plus,
-  LogOut, Headphones, MailWarning, CheckCheck, Image as ImageIcon, Wrench, Rocket, Store
+  LogOut, Headphones, MailWarning, CheckCheck, Image as ImageIcon, Wrench, Rocket, Store, LayoutGrid
 } from 'lucide-react';
 import { Link, usePath } from '../router';
 import { AnimatedNumber } from './ui/AnimatedNumber';
@@ -21,6 +21,7 @@ export const NAV_ITEMS = [
   { to: '/pictures', label: 'Working pictures', icon: ImageIcon },
   { to: '/tools', label: 'Tools', icon: Wrench },
   { to: '/boosting', label: 'Boosting', icon: Rocket },
+  { to: '/more', label: 'More services', icon: LayoutGrid },
   { to: '/wallet', label: 'Wallet', icon: Wallet },
   { to: '/profile', label: 'Account', icon: UserRound }
 ];
@@ -64,7 +65,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     }).catch(() => {});
   };
 
-  const isActive = (to: string) => path === to;
+  const isActive = (to: string) => path === to || (to === '/more' && ['/buy2', '/temp-email', '/rental'].includes(path));
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 lg:grid lg:grid-cols-[250px_1fr]">

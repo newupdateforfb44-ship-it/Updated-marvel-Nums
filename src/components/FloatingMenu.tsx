@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { LayoutGrid, X, PhoneCall, Wallet, Headphones, Image as ImageIcon, Wrench, Rocket, Store } from 'lucide-react';
+import { LayoutGrid, X, PhoneCall, Wallet, Headphones, Image as ImageIcon, Wrench, Rocket, Store, Layers } from 'lucide-react';
 import { navigate, usePath } from '../router';
 import { api } from '../api/client';
 
@@ -20,7 +20,8 @@ interface FloatingMenuProps {
 const RINGS = [
   { r: 95, angles: [10, 80] },
   { r: 175, angles: [10, 50] },
-  { r: 250, angles: [5, 35, 65] }
+  { r: 250, angles: [5, 35, 65] },
+  { r: 330, angles: [5, 28] }
 ];
 const BTN = 48; // size of each round tool button, in px
 
@@ -51,7 +52,8 @@ export const FloatingMenu: React.FC<FloatingMenuProps> = ({ onOpenFundWallet, ac
     { icon: Rocket, title: 'Boosting', run: () => navigate('/boosting') },
     { icon: Store, title: 'Market', run: () => navigate('/marketplace') },
     { icon: ImageIcon, title: 'Pictures', run: () => navigate('/pictures') },
-    { icon: Wrench, title: 'Tools', run: () => navigate('/tools') }
+    { icon: Wrench, title: 'Tools', run: () => navigate('/tools') },
+    { icon: Layers, title: 'More', run: () => navigate('/more') }
   ];
 
   const place = (i: number) => {

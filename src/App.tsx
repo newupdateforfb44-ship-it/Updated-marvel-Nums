@@ -15,6 +15,10 @@ const WalletView = lazy(() => import('./components/WalletView').then(m => ({ def
 const ProfileView = lazy(() => import('./components/ProfileView').then(m => ({ default: m.ProfileView })));
 const ShopView = lazy(() => import('./components/ShopView').then(m => ({ default: m.ShopView })));
 const MarketplaceView = lazy(() => import('./components/MarketplaceView').then(m => ({ default: m.MarketplaceView })));
+const ServicesHub = lazy(() => import('./components/ServicesHub').then(m => ({ default: m.ServicesHub })));
+const SmsNumbersView = lazy(() => import('./components/SmsNumbersView').then(m => ({ default: m.SmsNumbersView })));
+const TempEmailView = lazy(() => import('./components/TempEmailView').then(m => ({ default: m.TempEmailView })));
+const RentalView = lazy(() => import('./components/RentalView').then(m => ({ default: m.RentalView })));
 const BoostingView = lazy(() => import('./components/BoostingView').then(m => ({ default: m.BoostingView })));
 const FundWalletModal = lazy(() => import('./components/FundWalletModal').then(m => ({ default: m.FundWalletModal })));
 const AdminPanel = lazy(() => import('./components/AdminPanel').then(m => ({ default: m.AdminPanel })));
@@ -48,7 +52,7 @@ const PAGE_META: Record<string, [string, string]> = {
   '/login': ['Sign in', 'Sign in to buy numbers, track orders and manage your wallet.'],
   '/signup': ['Create account', 'Create a free account and receive your first verification code in minutes.']
 };
-const CUSTOMER_ROUTES = ['/dashboard', '/buy', '/numbers', '/orders', '/marketplace', '/pictures', '/tools', '/boosting', '/wallet', '/profile'];
+const CUSTOMER_ROUTES = ['/dashboard', '/buy', '/numbers', '/orders', '/marketplace', '/pictures', '/tools', '/boosting', '/more', '/buy2', '/temp-email', '/rental', '/wallet', '/profile'];
 const AUTH_ROUTES = ['/login', '/signup', '/forgot-password', '/reset-password', '/verify-email'];
 
 const NotFound: React.FC = () => (
@@ -337,6 +341,10 @@ function Root() {
             {path === '/pictures' && <ShopView category="picture" walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/tools' && <ShopView category="tool" walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/boosting' && <BoostingView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
+            {path === '/more' && <ServicesHub walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} />}
+            {path === '/buy2' && <SmsNumbersView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
+            {path === '/temp-email' && <TempEmailView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
+            {path === '/rental' && <RentalView walletBalance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} onBalanceUpdated={setWalletBalance} />}
             {path === '/wallet' && <WalletView balance={walletBalance} onOpenFundWallet={() => setIsFundWalletOpen(true)} />}
             {path === '/profile' && <ProfileView user={user} onUserUpdated={setUser} onLogout={handleLogout} />}
             </Suspense>
