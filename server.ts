@@ -25,6 +25,7 @@ import { registerPricingAdminRoutes } from './server/pricingAdmin.js';
 import { featureOn, hideOutOfStock } from './server/pricingCore.js';
 import { registerExtraRoutes, startRestockWatcher } from './server/extras.js';
 import { registerDatabaseRoutes } from './server/databaseRoutes.js';
+import { registerBotVerifyRoutes } from './server/botVerify.js';
 import { registerSmsCoolRoutes, startSmsCoolPoller } from './server/smscool.js';
 import { registerVtuRoutes } from './server/vtu.js';
 import { registerTickWebsiteRoutes } from './server/tickWebsites.js';
@@ -1830,6 +1831,7 @@ registerPriceAdjustRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, a
 registerPricingAdminRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
 registerExtraRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
 registerDatabaseRoutes(app, { requireAdmin, audit });
+registerBotVerifyRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
 registerSmsCoolRoutes(app, { requireAuth, requireAdmin, audit });
 registerVtuRoutes(app, { requireAuth, requireAdmin, audit });
 registerTickWebsiteRoutes(app, { requireAuth, requireAdmin, audit });
