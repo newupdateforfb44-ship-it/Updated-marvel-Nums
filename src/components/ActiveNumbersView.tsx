@@ -45,8 +45,16 @@ export const ActiveNumbersView: React.FC<ActiveNumbersViewProps> = ({
     return () => clearInterval(timer);
   }, []);
 
-  // Filter only active orders
-  const activeOrders = orders.filter(o => o.status === 'WAITING_SMS');
+  // A number stays here while it waits AND after its code arrives, until its 15 minutes end or the customer taps "Done".
+  const [dismissed, setDismissed] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('dismissedNumbers') || '[]'); } catch { return []; } });
+  const dismiss = (id: string) => {
+    const next = [...dismissed, id].slice(-100);
+    setDismissed(next);
+    try { localStorage.setItem('dismissedNumbers', JSON.stringify(next)); } catch { /* private mode */ }
+  };
+  const activeOrders = orders
+    .filter(o => o.status === 'WAITING_SMS' || (o.status === 'COMPLETED' && !!o.otpCode && o.expiresAt > now && !dismissed.includes(o.id)))
+    .sort((a, b) => b.createdAt - a.createdAt);
 
   const copyToClipboard = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -298,6 +306,8 @@ export const ActiveNumbersView: React.FC<ActiveNumbersViewProps> = ({
                         <p className="text-[10px] text-slate-400">
                           As per policy, once SMS code is detected, the number cannot be cancelled.
                         </p>
+                        <p className="text-[10px] text-slate-400">This number stays here for <b className="font-mono text-slate-50">{formattedTime}</b> more.</p>
+                        <button onClick={() => dismiss(order.id)} className="mt-1 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold">Done, remove</button>
                       </div>
                     ) : isExpired ? (
                       <div className="text-right space-y-1 w-full p-3 rounded-2xl bg-slate-950 border border-slate-800">

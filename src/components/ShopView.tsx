@@ -39,10 +39,10 @@ const Photo: React.FC<{ src: string; name: string; onOpen?: () => void }> = ({ s
   );
 };
 
-const Logo: React.FC<{ src: string; name: string; size?: string }> = ({ src, name, size = 'w-14 h-14' }) => {
+const Logo: React.FC<{ src: string; name: string; size?: string; whole?: boolean }> = ({ src, name, size = 'w-14 h-14', whole }) => {
   const [bad, setBad] = useState(false);
   return src && !bad ? (
-    <img src={src} alt="" loading="lazy" onError={() => setBad(true)} className={`${size} rounded-2xl object-cover bg-slate-800 border border-slate-700 shrink-0`} />
+    <img src={src} alt="" loading="lazy" onError={() => setBad(true)} className={`${size} rounded-2xl ${whole ? 'object-contain p-1.5' : 'object-cover'} bg-slate-800 border border-slate-700 shrink-0`} />
   ) : (
     <div className={`${size} rounded-2xl bg-emerald-500/12 ring-1 ring-emerald-500/25 flex items-center justify-center text-lg font-extrabold text-emerald-700 shrink-0`}>
       {name.trim().charAt(0).toUpperCase() || '?'}
@@ -180,7 +180,7 @@ export const ShopView: React.FC<ShopViewProps> = ({ category, walletBalance, onO
               <div key={p.id} className="p-5 rounded-2xl bg-slate-900 border border-slate-800/80 hover:border-slate-700 transition-colors flex flex-col gap-4">
                 {category === 'picture' && <Photo src={p.logoUrl} name={p.name} onOpen={() => p.logoUrl && setZoom({ src: p.logoUrl, name: p.name })} />}
                 <div className="flex items-start gap-3.5">
-                  {category !== 'picture' && <Logo src={p.logoUrl} name={p.name} />}
+                  {category !== 'picture' && <Logo src={p.logoUrl} name={p.name} size="w-24 h-24" whole />}
                   <div className="min-w-0 flex-1">
                     <div className="text-base font-extrabold text-slate-50 leading-tight break-words">{p.name}</div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -212,7 +212,7 @@ export const ShopView: React.FC<ShopViewProps> = ({ category, walletBalance, onO
         <div className="space-y-3">
           {mine.map(m => (
             <button key={m.id} onClick={() => setOpened(m)} className="w-full text-left p-4 rounded-2xl bg-slate-900 border border-slate-800/80 hover:border-slate-700 flex items-center gap-3.5">
-              <Logo src={m.logoUrl} name={m.name} size="w-12 h-12" />
+              <Logo src={m.logoUrl} name={m.name} size={m.category === 'picture' ? 'w-12 h-12' : 'w-16 h-16'} whole={m.category !== 'picture'} />
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-extrabold text-slate-50 truncate">{m.name}</div>
                 <div className="text-[11px] text-slate-500 font-mono">Order {m.orderNo} • {new Date(m.createdAt).toLocaleDateString()}</div>
@@ -232,7 +232,7 @@ export const ShopView: React.FC<ShopViewProps> = ({ category, walletBalance, onO
       {confirm && (
         <Modal onClose={() => !buying && setConfirm(null)} title="Confirm purchase">
           <div className="flex items-center gap-3.5 mb-4">
-            <Logo src={confirm.logoUrl} name={confirm.name} />
+            <Logo src={confirm.logoUrl} name={confirm.name} size={category === 'picture' ? 'w-14 h-14' : 'w-20 h-20'} whole={category !== 'picture'} />
             <div className="min-w-0"><div className="text-sm font-extrabold text-slate-50 break-words">{confirm.name}</div><div className="text-lg font-black font-mono text-slate-50">{money(confirm.price)}</div></div>
           </div>
           <div className="rounded-xl bg-slate-950 border border-slate-800 p-3 text-xs space-y-1.5 text-slate-400">
@@ -256,7 +256,7 @@ export const ShopView: React.FC<ShopViewProps> = ({ category, walletBalance, onO
       {opened && (
         <Modal onClose={() => setOpened(null)} title={opened.name}>
           <div className="flex items-center gap-3.5 mb-4">
-            <Logo src={opened.logoUrl} name={opened.name} />
+            <Logo src={opened.logoUrl} name={opened.name} size={category === 'picture' ? 'w-14 h-14' : 'w-20 h-20'} whole={category !== 'picture'} />
             <div className="min-w-0"><div className="text-[11px] text-emerald-700 font-bold">Purchased</div><div className="text-[11px] text-slate-500 font-mono">Order {opened.orderNo}</div></div>
           </div>
           {opened.description && <p className="text-xs text-slate-400 whitespace-pre-wrap mb-4 leading-relaxed">{opened.description}</p>}

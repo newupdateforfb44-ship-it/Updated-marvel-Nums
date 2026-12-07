@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { BuyNumberView } from './BuyNumberView';
 import { SmsNumbersView } from './SmsNumbersView';
+import { SmsHistory } from './SmsHistory';
 import { api } from '../api/client';
 import { User } from '../types';
 
@@ -68,6 +69,7 @@ export const BuyNumberHub: React.FC<Props> = ({ initial = 'one', onBalanceUpdate
       {showTwo
         ? <SmsNumbersView walletBalance={rest.walletBalance} onOpenFundWallet={rest.onOpenFundWallet} onBalanceUpdated={onBalanceUpdated} />
         : <BuyNumberView {...rest} />}
+      {(showTwo || rest.user) && <SmsHistory server={showTwo ? 'two' : 'one'} />}
     </div>
   );
 };
