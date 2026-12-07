@@ -28,6 +28,17 @@ function tutorialKind(url: string): { kind: 'embed' | 'video' | 'link'; src: str
   return { kind: 'link', src: url };
 }
 
+/** Big photo for Working Pictures: shown whole (never cropped) so the person in it can be seen; tap to enlarge. */
+const Photo: React.FC<{ src: string; name: string; onOpen?: () => void }> = ({ src, name, onOpen }) => {
+  const [bad, setBad] = useState(false);
+  if (!src || bad) return <Logo src="" name={name} size="w-full h-48" />;
+  return (
+    <button type="button" onClick={onOpen} aria-label={`View ${name} picture`} className="block w-full rounded-xl bg-slate-950 border border-slate-800 overflow-hidden cursor-zoom-in">
+      <img src={src} alt={name} loading="lazy" onError={() => setBad(true)} className="w-full h-64 sm:h-72 object-contain" />
+    </button>
+  );
+};
+
 const Logo: React.FC<{ src: string; name: string; size?: string }> = ({ src, name, size = 'w-14 h-14' }) => {
   const [bad, setBad] = useState(false);
   return src && !bad ? (
@@ -116,6 +127,7 @@ export const ShopView: React.FC<ShopViewProps> = ({ category, walletBalance, onO
   const [mine, setMine] = useState<ShopPurchase[]>([]);
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<ShopProduct | null>(null);
+  const [zoom, setZoom] = useState<{ src: string; name: string } | null>(null);
   const [buying, setBuying] = useState(false);
   const [buyError, setBuyError] = useState('');
   const [opened, setOpened] = useState<ShopPurchase | null>(null);
@@ -166,8 +178,9 @@ export const ShopView: React.FC<ShopViewProps> = ({ category, walletBalance, onO
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {products.map(p => (
               <div key={p.id} className="p-5 rounded-2xl bg-slate-900 border border-slate-800/80 hover:border-slate-700 transition-colors flex flex-col gap-4">
+                {category === 'picture' && <Photo src={p.logoUrl} name={p.name} onOpen={() => p.logoUrl && setZoom({ src: p.logoUrl, name: p.name })} />}
                 <div className="flex items-start gap-3.5">
-                  <Logo src={p.logoUrl} name={p.name} />
+                  {category !== 'picture' && <Logo src={p.logoUrl} name={p.name} />}
                   <div className="min-w-0 flex-1">
                     <div className="text-base font-extrabold text-slate-50 leading-tight break-words">{p.name}</div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -208,6 +221,12 @@ export const ShopView: React.FC<ShopViewProps> = ({ category, walletBalance, onO
             </button>
           ))}
         </div>
+      )}
+
+      {zoom && (
+        <Modal onClose={() => setZoom(null)} title={zoom.name}>
+          <img src={zoom.src} alt={zoom.name} className="w-full max-h-[70vh] object-contain rounded-xl bg-slate-950" />
+        </Modal>
       )}
 
       {confirm && (

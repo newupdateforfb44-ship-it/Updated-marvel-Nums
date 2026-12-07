@@ -64,6 +64,13 @@ import { AdminWebsites } from './AdminWebsites';
 import { x as addonApi } from '../api/addons';
 import { AdminTutorials, AdminPopup, AdminPrices, AdminLiveChat } from './AdminAddons';
 import { AdminPricing, AdminFeatures } from './AdminPricing';
+
+const SupportSwitch: React.FC<{ on: boolean; onChange: (v: boolean) => void }> = ({ on, onChange }) => (
+  <button type="button" onClick={() => onChange(!on)} aria-pressed={on} className="flex items-center gap-2 text-xs font-bold text-slate-300">
+    {on ? 'On' : 'Off'}
+    <span className={`w-10 h-6 rounded-full p-0.5 transition-colors ${on ? 'bg-emerald-500' : 'bg-slate-700'}`}><span className={`block w-5 h-5 rounded-full bg-white transition-transform ${on ? 'translate-x-4' : ''}`} /></span>
+  </button>
+);
 import { AdminStats, AdminSettings, FundingRequest, Order, User, PaymentMethod, DiagnosticsLog } from '../types';
 
 interface AdminPanelProps {
@@ -505,7 +512,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
       { id: 'diagnostics', label: 'Provider & Diagnostics', icon: Activity, badge: null },
       { id: 'bot', label: 'Telegram Bot Access', icon: Bot, badge: null },
       { id: 'telegram', label: 'Telegram Alerts', icon: Send, badge: null },
-      { id: 'support', label: 'WhatsApp Desk', icon: Headphones, badge: null },
+      { id: 'support', label: 'Support Desk', icon: Headphones, badge: null },
       { id: 'tutorials', label: 'Tutorials', icon: GraduationCap, badge: null },
       { id: 'popup', label: 'Pop-up & Announcements', icon: Megaphone, badge: null },
       { id: 'activity', label: 'Activity Log', icon: Clock, badge: null },
@@ -1246,15 +1253,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
             </div>
           )}
 
-          {/* TAB: WHATSAPP DESK */}
+          {/* TAB: SUPPORT DESK */}
           {adminTab === 'support' && settings && (
             <div className="space-y-6 max-w-2xl">
               <div className="space-y-1">
-                <h2 className="text-lg font-extrabold text-slate-50">WhatsApp Customer Support Settings</h2>
-                <p className="text-xs text-slate-400">Configure the WhatsApp desk number linked to all customer support buttons</p>
+                <h2 className="text-lg font-extrabold text-slate-50">Customer Support Settings</h2>
+                <p className="text-xs text-slate-400">Every support and contact button on the site opens your Telegram support bot</p>
+              </div>
+
+              <div className="p-6 rounded-3xl bg-slate-900 border border-emerald-500/40 space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Telegram Support Bot</label>
+                  <SupportSwitch on={settings.supportTelegramEnabled !== false} onChange={v => handleSaveSettings({ supportTelegramEnabled: v })} />
+                </div>
+                <input
+                  type="text"
+                  defaultValue={settings.supportTelegramBot}
+                  onBlur={e => handleSaveSettings({ supportTelegramBot: e.target.value.trim() })}
+                  placeholder="e.g. MarvelNumsSupportBot"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-50 font-mono focus:outline-none focus:border-emerald-500"
+                />
+                <span className="text-[10px] text-slate-500 block">The bot's username (with or without @, or the t.me link). Customers land in a chat with it. When Telegram is on and a username is set, every support button opens Telegram. If it is off or empty, WhatsApp is used (if it is on).</span>
               </div>
 
               <div className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-[10px] uppercase tracking-wider font-bold text-slate-500">WhatsApp contact</div>
+                  <SupportSwitch on={settings.supportWhatsappEnabled !== false} onChange={v => handleSaveSettings({ supportWhatsappEnabled: v })} />
+                </div>
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">WhatsApp Phone Number</label>
                   <input

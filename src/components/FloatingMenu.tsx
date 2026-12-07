@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LayoutGrid, X, PhoneCall, Wallet, Headphones, Image as ImageIcon, Wrench, Rocket, Store, Layers } from 'lucide-react';
 import { navigate, usePath } from '../router';
 import { api } from '../api/client';
+import { supportUrl } from '../support';
 import { useFeatures } from '../features';
 
 interface FloatingMenuProps {
@@ -41,8 +42,8 @@ export const FloatingMenu: React.FC<FloatingMenuProps> = ({ onOpenFundWallet, ac
 
   const openSupport = () => {
     api.getSupportSettings().then(res => {
-      const num = res.whatsappNumber.replace(/[^0-9]/g, '');
-      window.open(`https://wa.me/${num}?text=${encodeURIComponent(res.whatsappDefaultMessage)}`, '_blank', 'noopener');
+      const url = supportUrl(res, 'support');
+      if (url) window.open(url, '_blank', 'noopener');
     }).catch(() => {});
   };
 

@@ -11,6 +11,7 @@ import { InstallBanner, InstallButton } from '../pwa/install';
 import { useConfig } from '../config';
 import { useFeatures } from '../features';
 import { api } from '../api/client';
+import { supportUrl } from '../support';
 import { User, UserNotification } from '../types';
 
 export const NAV_ITEMS = [
@@ -64,8 +65,8 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const openSupport = () => {
     api.getSupportSettings().then(res => {
-      const num = res.whatsappNumber.replace(/[^0-9]/g, '');
-      window.open(`https://wa.me/${num}?text=${encodeURIComponent(res.whatsappDefaultMessage)}`, '_blank');
+      const url = supportUrl(res, 'support');
+      if (url) window.open(url, '_blank', 'noopener');
     }).catch(() => {});
   };
 

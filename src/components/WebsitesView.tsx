@@ -3,10 +3,11 @@ import { Globe, ExternalLink, MessageCircle } from 'lucide-react';
 import { Page, PageHeader, WalletChip, EmptyState } from './ui/PageKit';
 import { api } from '../api/client';
 import { money } from './smsShared';
+import { supportUrl } from '../support';
 
 interface Site { id: string; title: string; description: string; price: number; customerPanelUrl: string; adminPanelUrl: string; demoNote: string; imageUrl: string; sold: boolean }
 
-/** Websites for sale: look at the demos, then contact us on WhatsApp to buy. */
+/** Websites for sale: look at the demos, then contact us on Telegram to buy. */
 export const WebsitesView: React.FC<{ walletBalance: number; onOpenFundWallet: () => void }> = ({ walletBalance, onOpenFundWallet }) => {
   const [sites, setSites] = useState<Site[] | null>(null);
   const [broken, setBroken] = useState<Record<string, boolean>>({});
@@ -14,8 +15,9 @@ export const WebsitesView: React.FC<{ walletBalance: number; onOpenFundWallet: (
 
   const contact = async (s: Site) => {
     try {
-      const sup = await api.getSupportSettings(); const num = sup.whatsappNumber.replace(/[^0-9]/g, '');
-      window.open(`https://wa.me/${num}?text=${encodeURIComponent(`Hello, I am interested in the website "${s.title}" (${money(s.price)}).`)}`, '_blank', 'noopener');
+      const sup = await api.getSupportSettings();
+      const url = supportUrl(sup, 'website', `Hello, I am interested in the website "${s.title}" (${money(s.price)}).`);
+      if (url) window.open(url, '_blank', 'noopener');
     } catch { /* support number not set */ }
   };
 
