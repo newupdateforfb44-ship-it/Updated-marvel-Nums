@@ -79,7 +79,7 @@ export const TermsPage: React.FC = () => {
         <p>We may update these terms. The date at the top shows the latest version. If you keep using the service after a change, you accept the new terms.</p>
       </Sec>
       <Sec n={10} title="Contact">
-        <p>Questions about these terms? Use the support button on any page to chat with us on WhatsApp.</p>
+        <p>Questions about these terms? Use the support button on any page to chat with us on Telegram.</p>
       </Sec>
     </LegalShell>
   );

@@ -38,7 +38,7 @@ export const HomePage: React.FC = () => {
     { icon: Globe2, title: 'USA and worldwide', text: 'Pick a dedicated USA server or browse numbers from many other countries.' },
     { icon: Wallet, title: 'One simple wallet', text: 'Fund once by bank transfer, then buy as many numbers as you like. Every transaction is recorded.' },
     { icon: ShieldCheck, title: 'Private and secure', text: 'Encrypted passwords, signed sessions and optional Google sign-in keep your account safe.' },
-    { icon: Headphones, title: 'Real human support', text: 'Chat with the support desk on WhatsApp from any page when you need a hand.' }
+    { icon: Headphones, title: 'Real human support', text: 'Chat with our support bot on Telegram from any page when you need a hand.' }
   ];
 
   return (
@@ -194,7 +194,7 @@ const FAQS = [
   { q: 'How do I fund my wallet?', a: 'Open Wallet, choose a payment method, transfer the amount and upload your receipt. Once the payment is confirmed your balance is updated and you get an email.' },
   { q: 'Can I sign in with Google?', a: 'Yes. Use the Continue with Google button on the sign-in page. If you already have an account with the same email, it will be linked.' },
   { q: 'I forgot my password. What now?', a: 'Use the Forgot password page. We will email you a secure link that is valid for one hour.' },
-  { q: 'How do I contact support?', a: 'Use the support button at the bottom right of any page to chat on WhatsApp.' }
+  { q: 'How do I contact support?', a: 'Use the support button at the bottom right of any page to chat with our Telegram support bot.' }
 ];
 
 export const FaqPage: React.FC = () => {
