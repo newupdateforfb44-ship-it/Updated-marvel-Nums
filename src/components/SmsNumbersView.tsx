@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Smartphone, Loader2, RefreshCw, X, MessageSquareText, Search, ShoppingCart } from 'lucide-react';
 import { Page, PageHeader, WalletChip, Tabs, BackButton, EmptyState, FocusCard, SearchBox } from './ui/PageKit';
-import { Select } from './ui/Select';
+import { Step } from './ui/Steps';
 import { confirmDialog } from './ui/Dialogs';
 import { api } from '../api/client';
 import { money, newRef, CopyButton, useCountdown, StatusPill, usePolling, ErrorNote, InfoNote } from './smsShared';
@@ -34,6 +34,9 @@ const Buy: React.FC<Props & { onBought: () => void }> = ({ walletBalance, onOpen
   const [server, setServer] = useState('');
   const [countries, setCountries] = useState<{ id: string; name: string }[]>([]);
   const [country, setCountry] = useState('');
+  const [cq, setCq] = useState('');
+  const [lineOpen, setLineOpen] = useState(true);
+  const [countryOpen, setCountryOpen] = useState(true);
   const [services, setServices] = useState<Svc[] | null>(null);
   const [q, setQ] = useState('');
   const [pick, setPick] = useState<Svc | null>(null);
@@ -42,9 +45,9 @@ const Buy: React.FC<Props & { onBought: () => void }> = ({ walletBalance, onOpen
   const [busy, setBusy] = useState(false);
   const [ref, setRef] = useState(newRef());
 
-  useEffect(() => { api.sms.get<typeof servers>('/numbers/servers').then(s => { setServers(s); if (s[0]) setServer(String(s[0].server_number)); }).catch(e => setError(e.message)); }, []);
+  useEffect(() => { api.sms.get<typeof servers>('/numbers/servers').then(s => { setServers(s); if (s.length === 1) { setServer(String(s[0].server_number)); setLineOpen(false); } }).catch(e => setError(e.message)); }, []);
   useEffect(() => {
-    setCountry(''); setCountries([]); setServices(null); setPick(null);
+    setCountry(''); setCountries([]); setServices(null); setPick(null); setCountryOpen(true); setCq('');
     if (!server) return;
     api.sms.get<typeof countries>(`/numbers/countries?server=${server}`).then(setCountries).catch(e => setError(e.message));
   }, [server]);
@@ -70,10 +73,12 @@ const Buy: React.FC<Props & { onBought: () => void }> = ({ walletBalance, onOpen
     setBusy(false);
   };
 
+  useEffect(() => { if (pick) setTimeout(() => document.getElementById('sms-confirm')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }, [pick]);
+
   if (pick) {
     const short = walletBalance < pick.price;
     return (
-      <FocusCard>
+      <div id="sms-confirm" style={{ scrollMarginTop: 80 }}><FocusCard>
         <BackButton onClick={() => setPick(null)} />
         <div>
           <div className="text-[10px] uppercase tracking-wider font-bold text-slate-500">{countryName}</div>
@@ -87,37 +92,62 @@ const Buy: React.FC<Props & { onBought: () => void }> = ({ walletBalance, onOpen
         {short
           ? <button onClick={onOpenFundWallet} className="w-full py-3 rounded-xl bg-amber-500 text-white text-sm font-bold">Fund wallet (you have {money(walletBalance)})</button>
           : <button onClick={buy} disabled={busy} className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-bold disabled:opacity-60 inline-flex items-center justify-center gap-2">{busy && <Loader2 className="w-4 h-4 animate-spin" />}{busy ? 'Getting your number…' : `Get number for ${money(pick.price)}`}</button>}
-      </FocusCard>
+      </FocusCard></div>
     );
   }
 
+  const lineName = servers.find(x => String(x.server_number) === server)?.name || '';
+  const countriesShown = countries.filter(c => !cq.trim() || c.name.toLowerCase().includes(cq.trim().toLowerCase()));
+  const multi = servers.length > 1;
+  // numbering stays 1, 2, 3 whether or not there is a line to choose
+  const n0 = multi ? 1 : 0;
+
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div><label className="block text-[10px] uppercase tracking-wider font-bold text-slate-500 mb-1">Line</label>
-          <Select value={server} onChange={setServer} options={servers.map(s => ({ value: String(s.server_number), label: s.name }))} placeholder="Choose a line" /></div>
-        <div><label className="block text-[10px] uppercase tracking-wider font-bold text-slate-500 mb-1">Country</label>
-          <Select value={country} onChange={setCountry} options={countries.map(c => ({ value: c.id, label: c.name }))} placeholder={server ? 'Choose a country' : 'Choose a line first'} searchable disabled={!countries.length} /></div>
-      </div>
+    <div className="space-y-3">
       <ErrorNote text={error} />
-      {country && (
-        <>
-          <SearchBox value={q} onChange={setQ} placeholder="Search apps (WhatsApp, Telegram…)" icon={Search} />
-          {services === null ? <div className="skeleton h-40 rounded-2xl" /> : shown.length === 0 ? (
-            <EmptyState icon={Search} title="Nothing available" text="Try another country or line." />
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {shown.map(s => (
-                <button key={s.id} onClick={() => setPick(s)} className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-slate-900 border border-slate-800 hover:border-emerald-500/40 text-left transition-colors">
-                  <span className="text-sm font-bold text-slate-50 truncate">{s.name}</span>
-                  <span className="text-sm font-black font-mono text-emerald-700 shrink-0">{money(s.price)}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </>
+      {multi && (
+        <Step n={1} title="Choose a line" state={server && !lineOpen ? 'done' : 'open'} summary={lineName} onChange={() => setLineOpen(true)} hint="Each line has its own countries and prices.">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {servers.map(s => (
+              <button key={s.server_number} onClick={() => { setServer(String(s.server_number)); setLineOpen(false); }}
+                className={`text-left p-4 rounded-2xl border transition-colors ${String(s.server_number) === server ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-800 bg-slate-950 hover:border-emerald-500/50'}`}>
+                <span className="text-sm font-bold text-slate-50">{s.name}</span>
+              </button>
+            ))}
+          </div>
+        </Step>
       )}
-      {!country && server && <EmptyState icon={Smartphone} title="Choose a country" text="Pick the country you want the number from, then the app you need a code for." />}
+
+      <Step n={n0 + 1} title="Choose a country" state={!server || lineOpen ? 'wait' : country && !countryOpen ? 'done' : 'open'}
+        summary={countryName} onChange={() => setCountryOpen(true)} hint="Pick the country you want the number from.">
+        <SearchBox value={cq} onChange={setCq} placeholder="Search country" icon={Search} />
+        {countries.length === 0 ? <div className="skeleton h-32 rounded-2xl" /> : countriesShown.length === 0 ? (
+          <p className="text-xs text-slate-500 text-center py-6">No country found.</p>
+        ) : (
+          <div className="max-h-72 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
+            {countriesShown.map(c => (
+              <button key={c.id} onClick={() => { setCountry(c.id); setCountryOpen(false); }}
+                className={`text-left px-3.5 py-3 rounded-xl border text-sm font-semibold ${c.id === country ? 'border-emerald-500 bg-emerald-500/10 text-slate-50' : 'border-slate-800 bg-slate-950 text-slate-200 hover:border-emerald-500/50'}`}>{c.name}</button>
+            ))}
+          </div>
+        )}
+      </Step>
+
+      <Step n={n0 + 2} title="Choose an app" state={country && !countryOpen ? 'open' : 'wait'} hint="Pick the app you need a code for. You then confirm the price before paying.">
+        <SearchBox value={q} onChange={setQ} placeholder="Search apps (WhatsApp, Telegram…)" icon={Search} />
+        {services === null ? <div className="skeleton h-40 rounded-2xl" /> : shown.length === 0 ? (
+          <EmptyState icon={Search} title="Nothing available" text="Try another country or line." />
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-96 overflow-y-auto pr-1">
+            {shown.map(s => (
+              <button key={s.id} onClick={() => { setPick(s); }} className="flex items-center justify-between gap-3 p-4 rounded-2xl bg-slate-950 border border-slate-800 hover:border-emerald-500/60 text-left">
+                <span className="text-sm font-bold text-slate-50 truncate">{s.name}</span>
+                <span className="text-sm font-black font-mono text-emerald-700 shrink-0">{money(s.price)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </Step>
     </div>
   );
 };

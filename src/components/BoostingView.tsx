@@ -3,7 +3,7 @@ import { BrandLogo } from '../brandLogos';
 import { Rocket, Search, History, PlusCircle, Wallet, ChevronLeft, RefreshCw, Loader2, Check, Lock, Link2 } from 'lucide-react';
 import { Page, PageHeader, WalletChip, Tabs, BackButton } from './ui/PageKit';
 import { confirmDialog, promptDialog } from './ui/Dialogs';
-import { Select } from './ui/Select';
+import { Step } from './ui/Steps';
 import { api } from '../api/client';
 import { BoostCategory, BoostOrderView, BoostService, BoostServerInfo, BoostStatus } from '../types';
 
@@ -50,7 +50,13 @@ export const BoostingView: React.FC<Props> = ({ walletBalance, onOpenFundWallet,
       {header}
       {error && <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-700">{error}</div>}
       <div>
-        <h2 className="text-sm font-extrabold text-slate-50 mb-3">Choose a server</h2>
+        <div className="mb-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-sm font-extrabold text-slate-50">Choose your server</h2>
+            {servers && servers.length > 1 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500 text-white">{servers.length} servers available</span>}
+          </div>
+          <p className="text-xs text-slate-400 mt-0.5">Tap a server to start. Each one has its own services and prices, so if one does not have what you need, come back and try the other.</p>
+        </div>
         {servers === null ? <div className="grid grid-cols-1 sm:grid-cols-2 gap-4"><div className="skeleton h-32 rounded-2xl" /><div className="skeleton h-32 rounded-2xl" /></div> : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {servers.map(s => (
@@ -122,7 +128,7 @@ const NewOrder: React.FC<{ server: BoostServerInfo; walletBalance: number; onOpe
   const [msg, setMsg] = useState('');
 
   useEffect(() => {
-    api.getBoostServices(server.id).then(r => { setCats(r.categories); setCategory(r.categories[0]?.category || ''); }).catch(e => { setError(e.message || 'Could not load services.'); setCats([]); });
+    api.getBoostServices(server.id).then(r => { setCats(r.categories); }).catch(e => { setError(e.message || 'Could not load services.'); setCats([]); });
   }, [server.id]);
 
   const visible = useMemo(() => {
@@ -150,38 +156,57 @@ const NewOrder: React.FC<{ server: BoostServerInfo; walletBalance: number; onOpe
   if (cats === null) return <div className="skeleton h-64 rounded-2xl" />;
   if (cats.length === 0) return <div className="py-14 text-center text-sm text-slate-500">{error || 'No services are available right now. Please check back soon.'}</div>;
 
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-      <div className="lg:col-span-3 p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-3">
-        <div className="relative">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search services (for example: instagram followers)" className={input + ' pl-10'} />
-        </div>
-        {!query && (
-          <Select value={category} onChange={v => { setCategory(v); setService(null); }} title="Category" className="!bg-slate-950 !py-3" options={cats.map(c => ({ value: c.category, label: c.category, hint: `${c.services.length} services` }))} />
-        )}
+  const searching = query.trim().length > 0;
+  // typing in the search box keeps step 1 open and shows matching services right there; picking one jumps to step 3
+  const stage: 1 | 2 | 3 = service ? 3 : category ? 2 : 1;
+  const goBack = (to: 1 | 2) => { setService(null); setMsg(''); if (to === 1) { setCategory(''); setQuery(''); } };
+
+  const serviceList = (
         <div className="max-h-96 overflow-y-auto -mx-1 px-1 space-y-1.5">
           {visible.length === 0 && <p className="text-xs text-slate-500 py-6 text-center">No services match.</p>}
           {visible.map(s => (
-            <button key={s.id} onClick={() => { setService(s); setMsg(''); }} className={`w-full text-left px-3.5 py-3 rounded-xl border transition-colors flex items-start gap-3 ${service?.id === s.id ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-800 hover:border-slate-700 bg-slate-950'}`}>
+            <button key={s.id} onClick={() => { setService(s); setMsg(''); }} className="w-full text-left px-3.5 py-3 rounded-xl border border-slate-800 bg-slate-950 hover:border-emerald-500/50 transition-colors flex items-start gap-3">
               <BrandLogo name={s.name} category={s.category} size={40} />
               <div className="min-w-0 flex-1">
-              {query && <div className="text-[10px] text-slate-500 mb-0.5">{s.category}</div>}
-              <div className="text-sm font-semibold text-slate-50 leading-snug">{s.name}</div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
-                <span className="font-mono font-bold text-emerald-700">{money(s.per1000)} / 1000</span>
-                <span>Min {s.min.toLocaleString()} • Max {s.max.toLocaleString()}</span>
-                {s.refill && <span className="text-sky-700 font-bold">Refill</span>}
-                {s.cancel && <span className="text-slate-300 font-bold">Can cancel</span>}
-              </div>
+                {query && <div className="text-[10px] text-slate-500 mb-0.5">{s.category}</div>}
+                <div className="text-sm font-semibold text-slate-50 leading-snug">{s.name}</div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+                  <span className="font-mono font-bold text-emerald-700">{money(s.per1000)} / 1000</span>
+                  <span>Min {s.min.toLocaleString()} • Max {s.max.toLocaleString()}</span>
+                  {s.refill && <span className="text-sky-700 font-bold">Refill</span>}
+                  {s.cancel && <span className="text-slate-300 font-bold">Can cancel</span>}
+                </div>
               </div>
             </button>
           ))}
         </div>
-      </div>
+  );
 
-      <div className="lg:col-span-2 p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 h-fit lg:sticky lg:top-4">
-        {!service ? <p className="text-xs text-slate-500 py-8 text-center">Pick a service to continue.</p> : (
+  return (
+    <div className="space-y-3 max-w-2xl mx-auto">
+      <Step n={1} title="What do you want to boost?" state={stage === 1 ? 'open' : 'done'} summary={searching && !category ? `Search: ${query.trim()}` : category} onChange={() => goBack(1)}
+        hint="Search for it, or pick a category. Then we take you to the services.">
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input value={query} onChange={e => { setQuery(e.target.value); setCategory(''); setService(null); }} placeholder="Search services (for example: instagram followers)" className={input + ' pl-10'} />
+        </div>
+        {searching ? serviceList : <div className="max-h-80 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
+          {cats.map(c => (
+            <button key={c.category} onClick={() => { setCategory(c.category); setQuery(''); setService(null); }} className="text-left px-3.5 py-3 rounded-xl border border-slate-800 bg-slate-950 hover:border-emerald-500/50">
+              <div className="text-sm font-semibold text-slate-50 leading-snug">{c.category}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">{c.services.length} services</div>
+            </button>
+          ))}
+        </div>}
+      </Step>
+
+      <Step n={2} title="Choose a service" state={stage === 3 ? 'done' : stage === 2 ? 'open' : 'wait'} summary={service?.name} onChange={() => goBack(2)}
+        hint="Check the price per 1,000 and the minimum and maximum, then tap the one you want.">
+        {serviceList}
+      </Step>
+
+      <Step n={3} title="Add your link and quantity" state={stage === 3 ? 'open' : 'wait'} hint="Paste the link or username, enter how many you want, then place the order.">
+        {service && (
           <>
             <div>
               <div className="text-[10px] uppercase tracking-wider font-bold text-slate-500 mb-1">Selected</div>
@@ -210,7 +235,7 @@ const NewOrder: React.FC<{ server: BoostServerInfo; walletBalance: number; onOpe
             <p className="text-[10px] text-slate-500 leading-relaxed">Make sure the page or profile is public. If an order cannot be fully delivered, the undelivered part is returned to your wallet.</p>
           </>
         )}
-      </div>
+      </Step>
     </div>
   );
 };

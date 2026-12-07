@@ -21,6 +21,7 @@ import { confirmDialog, noticeDialog } from './ui/Dialogs';
 import { api } from '../api/client';
 import { ServerOption, Country, ServiceItem, User, Order } from '../types';
 import { resolveCountryFlag, resolveCountryDialCode } from '../utils/countryData';
+import { Step } from './ui/Steps';
 
 interface BuyNumberViewProps {
   user: User | null;
@@ -41,6 +42,8 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
   const [selectedServer, setSelectedServer] = useState<'grizzly'>('grizzly');
   const [countries, setCountries] = useState<Country[]>([]);
   const [selectedCountry, setSelectedCountry] = useState<Country | null>(null);
+  const [countryOpen, setCountryOpen] = useState(true);
+  const [serviceOpen, setServiceOpen] = useState(true);
   const [countrySearch, setCountrySearch] = useState('');
 
   const [services, setServices] = useState<ServiceItem[]>([]);
@@ -95,11 +98,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
         }));
         
         setCountries(enrichedCountries);
-        if (enrichedCountries.length > 0) {
-          setSelectedCountry(enrichedCountries.find(c => /^(nigeria|united states|usa)$/i.test(c.name)) || enrichedCountries[0]);
-        } else {
-          setSelectedCountry(null);
-        }
+        setSelectedCountry(null); setCountryOpen(true); setServiceOpen(true);
       } catch (err: any) {
         setErrorMsg('Failed to load countries for this server');
       } finally {
@@ -119,13 +118,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
         const res = await api.getServices(selectedServer, selectedCountry.id);
         setServices(res.services);
         if (res.services.length > 0) {
-          setSelectedService(prev => {
-            if (prev) {
-              const match = res.services.find(s => s.code === prev.code);
-              if (match) return match;
-            }
-            return res.services[0];
-          });
+          setSelectedService(null);
         } else {
           setSelectedService(null);
         }
@@ -334,247 +327,173 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
         </div>
       )}
 
-      {/* STEP 1: SERVER SELECTION */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-700 border border-emerald-500/30 flex items-center justify-center text-xs font-bold font-mono">1</span>
-            <h2 className="text-sm font-bold text-slate-50 uppercase tracking-wider">Choose a server</h2>
-          </div>
-          <span className="text-xs text-slate-400">Live servers</span>
+      {/* STEP BY STEP: country -> service -> buy. Each finished step folds up and the next one opens and scrolls into view. */}
+      <Step
+        n={1} title="Choose a country"
+        state={selectedCountry && !countryOpen ? 'done' : 'open'}
+        summary={selectedCountry && (<span>{selectedCountry.flag && selectedCountry.flag !== '🌐' ? selectedCountry.flag : resolveCountryFlag(selectedCountry.name, selectedCountry.code)} {selectedCountry.name}</span>)}
+        onChange={() => { setCountryOpen(true); setServiceOpen(true); }}
+        hint={`${filteredCountries.length} countries. Pick one and we take you to the next step.`}
+      >
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+          <input
+            type="text"
+            value={countrySearch}
+            onChange={e => setCountrySearch(e.target.value)}
+            placeholder="Search country or code (US, GB, NG)..."
+            className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-xs text-slate-50 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+          />
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {servers.map(server => {
-            const isSelected = selectedServer === server.id;
-            return (
-              <button
-                key={server.id}
-                id={`server-card-${server.id}`}
-                onClick={() => setSelectedServer(server.id)}
-                className={`p-4 rounded-2xl text-left transition-all relative overflow-hidden border ${
-                  isSelected
-                    ? 'bg-slate-900 border-emerald-500 shadow-lg shadow-emerald-500/10'
-                    : 'bg-slate-950/70 hover:bg-slate-900/80 border-slate-800'
-                }`}
-              >
-                <div className="flex items-start justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-lg">{getServerFlag()}</span>
-                    <span className="text-xs font-bold text-slate-50">{server.name}</span>
+        <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-2 max-h-72 overflow-y-auto space-y-1">
+          {loadingCountries ? (
+            <div className="text-center py-8 text-xs text-slate-500 flex items-center justify-center gap-2">
+              <RefreshCw className="w-4 h-4 animate-spin text-emerald-700" />
+              <span>Loading country routes...</span>
+            </div>
+          ) : filteredCountries.length === 0 ? (
+            <div className="text-center py-8 text-xs text-slate-500">No countries found</div>
+          ) : (
+            filteredCountries.map(c => {
+              const isSelected = selectedCountry?.id === c.id;
+              const flagEmoji = c.flag && c.flag !== '🌐' ? c.flag : resolveCountryFlag(c.name, c.code);
+              return (
+                <button
+                  key={c.id}
+                  id={`country-opt-${c.id}`}
+                  onClick={() => { setSelectedCountry(c); setCountryOpen(false); setServiceOpen(true); setServiceSearch(''); setSelectedService(null); }}
+                  className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs transition-all ${
+                    isSelected
+                      ? 'bg-emerald-500/15 border border-emerald-500/40 text-slate-50 font-semibold shadow-sm'
+                      : 'text-slate-300 hover:bg-slate-900/80 hover:text-slate-50 border border-transparent'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 truncate">
+                    <span className="text-xl shrink-0" role="img" aria-label={c.name}>{flagEmoji}</span>
+                    <span className="truncate">{c.name}</span>
                   </div>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    isSelected ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-400'
-                  }`}>
-                    {server.badge}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-400 leading-relaxed mb-3">{server.description}</p>
-                <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 font-semibold">
-                  <Radio className={`w-3.5 h-3.5 ${isSelected ? 'fill-emerald-400' : ''}`} />
-                  <span>{isSelected ? 'Route Active' : 'Select Server'}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* STEP 2 & 3: COUNTRY AND SERVICE SELECTION */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* Country Selector (Left column) with flags */}
-        <div className="lg:col-span-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-700 border border-emerald-500/30 flex items-center justify-center text-xs font-bold font-mono">2</span>
-              <h3 className="text-sm font-bold text-slate-50 uppercase tracking-wider">Select Country</h3>
-            </div>
-            <span className="text-[10px] text-slate-400">
-              {filteredCountries.length} countries
-            </span>
-          </div>
-
-          <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-              <input
-                type="text"
-                value={countrySearch}
-                onChange={e => setCountrySearch(e.target.value)}
-                placeholder="Search country or code (US, GB, NG)..."
-                className="w-full bg-slate-900/80 border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-50 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-              />
-          </div>
-
-          <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-2 max-h-72 overflow-y-auto space-y-1">
-            {loadingCountries ? (
-              <div className="text-center py-8 text-xs text-slate-500 flex items-center justify-center gap-2">
-                <RefreshCw className="w-4 h-4 animate-spin text-emerald-700" />
-                <span>Loading country routes...</span>
-              </div>
-            ) : filteredCountries.length === 0 ? (
-              <div className="text-center py-8 text-xs text-slate-500">No countries found</div>
-            ) : (
-              filteredCountries.map(c => {
-                const isSelected = selectedCountry?.id === c.id;
-                const flagEmoji = c.flag && c.flag !== '🌐' ? c.flag : resolveCountryFlag(c.name, c.code);
-                return (
-                  <button
-                    key={c.id}
-                    id={`country-opt-${c.id}`}
-                    onClick={() => setSelectedCountry(c)}
-                    className={`w-full flex items-center justify-between p-2.5 rounded-xl text-xs transition-all ${
-                      isSelected
-                        ? 'bg-emerald-500/15 border border-emerald-500/40 text-slate-50 font-semibold shadow-sm'
-                        : 'text-slate-300 hover:bg-slate-900/80 hover:text-slate-50 border border-transparent'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 truncate">
-                      <span className="text-xl shrink-0" role="img" aria-label={c.name}>
-                        {flagEmoji}
-                      </span>
-                      <span className="truncate">{c.name}</span>
-                    </div>
-                    {c.dialCode && (
-                      <span className="font-mono text-slate-400 text-[11px] shrink-0 ml-2">
-                        {c.dialCode}
-                      </span>
-                    )}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-
-        {/* Service Selector & Checkout (Right column) */}
-        <div className="lg:col-span-8 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-700 border border-emerald-500/30 flex items-center justify-center text-xs font-bold font-mono">3</span>
-              <h3 className="text-sm font-bold text-slate-50 uppercase tracking-wider">Choose Service</h3>
-            </div>
-            <span className="text-xs text-slate-400">{filteredServices.length} services ready</span>
-          </div>
-
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-            <input
-              type="text"
-              value={serviceSearch}
-              onChange={e => setServiceSearch(e.target.value)}
-              placeholder="Search WhatsApp, Telegram, Google, Instagram, OpenAI..."
-              className="w-full bg-slate-900/80 border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-50 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-
-          <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-2 max-h-72 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {loadingServices ? (
-              <div className="col-span-2 text-center py-10 text-xs text-slate-500 flex items-center justify-center gap-2">
-                <RefreshCw className="w-4 h-4 animate-spin text-emerald-700" />
-                <span>Loading live prices...</span>
-              </div>
-            ) : filteredServices.length === 0 ? (
-              <div className="col-span-2 text-center py-8 text-xs text-slate-500">No services matching search</div>
-            ) : (
-              filteredServices.map(s => {
-                const isSelected = selectedService?.code === s.code;
-                return (
-                  <button
-                    key={s.code}
-                    id={`service-card-${s.code}`}
-                    onClick={() => setSelectedService(s)}
-                    className={`flex items-center justify-between p-3 rounded-xl text-left transition-all border ${
-                      isSelected
-                        ? 'bg-slate-900 border-emerald-500 shadow-md shadow-emerald-500/10'
-                        : 'bg-slate-900/40 hover:bg-slate-900/80 border-slate-800/80'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${
-                        isSelected ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-300'
-                      }`}>
-                        {s.name.charAt(0)}
-                      </div>
-                      <div>
-                        <div className="text-xs font-bold text-slate-50 truncate max-w-[140px]">{s.name}</div>
-                        <div className="text-[10px] text-slate-400 flex items-center gap-1">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
-                          <span>In Stock</span>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-xs font-bold text-emerald-700 font-mono">
-                        ₦{s.customerPrice.toLocaleString('en-NG')}
-                      </div>
-                      <div className="text-[9px] text-slate-500">
-                        per OTP
-                      </div>
-                    </div>
-                  </button>
-                );
-              })
-            )}
-          </div>
-
-          {/* Checkout Bar */}
-          {selectedService && selectedCountry && (
-            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-slate-900 to-slate-950 border border-slate-800/90 shadow-xl mt-4 flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="space-y-1 text-center sm:text-left">
-                <div className="text-xs text-slate-400 flex items-center justify-center sm:justify-start gap-2">
-                  <span className="text-xl">
-                    {selectedCountry.flag && selectedCountry.flag !== '🌐'
-                      ? selectedCountry.flag
-                      : resolveCountryFlag(selectedCountry.name, selectedCountry.code)}
-                  </span>
-                  <span className="font-semibold text-slate-50">{selectedCountry.name}</span>
-                  <span>•</span>
-                  <span className="text-emerald-700 font-semibold">{selectedService.name}</span>
-                </div>
-                <div className="flex items-baseline justify-center sm:justify-start gap-2">
-                  <span className="text-xs text-slate-400">Total Price:</span>
-                  <span className="text-2xl font-extrabold text-slate-50 font-mono">
-                    ₦{selectedService.customerPrice.toLocaleString('en-NG')}
-                  </span>
-                  <span className="text-[10px] text-emerald-700 font-medium">(15-min countdown window)</span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3 w-full sm:w-auto">
-                {user && walletBalance < selectedService.customerPrice ? (
-                  <button
-                    onClick={onOpenFundWallet}
-                    className="w-full sm:w-auto px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-50 font-bold text-xs transition-all shadow-lg shadow-amber-500/20"
-                  >
-                    + Fund Wallet to Purchase
-                  </button>
-                ) : (
-                  <button
-                    id="confirm-buy-number-btn"
-                    onClick={handleBuyNumber}
-                    disabled={purchasing}
-                    className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50 flex items-center justify-center gap-2 hover:scale-[1.02] active:scale-[0.98]"
-                  >
-                    {purchasing ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin text-slate-50" />
-                        <span>Getting your number...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Get Instant Number</span>
-                        <ArrowRight className="w-4 h-4 text-slate-50" />
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
-            </div>
+                  {c.dialCode && <span className="font-mono text-slate-400 text-[11px] shrink-0 ml-2">{c.dialCode}</span>}
+                </button>
+              );
+            })
           )}
         </div>
-      </div>
+      </Step>
+
+      <Step
+        n={2} title="Choose a service"
+        state={!selectedCountry || (countryOpen) ? 'wait' : selectedService && !serviceOpen ? 'done' : 'open'}
+        summary={selectedService && (<span>{selectedService.name} · ₦{selectedService.customerPrice.toLocaleString('en-NG')}</span>)}
+        onChange={() => setServiceOpen(true)}
+        hint={`${filteredServices.length} services ready. Pick the app you need a code for.`}
+      >
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+          <input
+            type="text"
+            value={serviceSearch}
+            onChange={e => setServiceSearch(e.target.value)}
+            placeholder="Search WhatsApp, Telegram, Google, Instagram, OpenAI..."
+            className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2.5 text-xs text-slate-50 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+          />
+        </div>
+        <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-2 max-h-80 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {loadingServices ? (
+            <div className="col-span-2 text-center py-10 text-xs text-slate-500 flex items-center justify-center gap-2">
+              <RefreshCw className="w-4 h-4 animate-spin text-emerald-700" />
+              <span>Loading live prices...</span>
+            </div>
+          ) : filteredServices.length === 0 ? (
+            <div className="col-span-2 text-center py-8 text-xs text-slate-500">No services matching search</div>
+          ) : (
+            filteredServices.map(s => {
+              const isSelected = selectedService?.code === s.code;
+              return (
+                <button
+                  key={s.code}
+                  id={`service-card-${s.code}`}
+                  onClick={() => { setSelectedService(s); setServiceOpen(false); }}
+                  className={`flex items-center justify-between p-3 rounded-xl text-left transition-all border ${
+                    isSelected
+                      ? 'bg-slate-900 border-emerald-500 shadow-md shadow-emerald-500/10'
+                      : 'bg-slate-900/40 hover:bg-slate-900/80 border-slate-800/80'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${isSelected ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-300'}`}>
+                      {s.name.charAt(0)}
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-slate-50 truncate max-w-[140px]">{s.name}</div>
+                      <div className="text-[10px] text-slate-400 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
+                        <span>In Stock</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-xs font-bold text-emerald-700 font-mono">₦{s.customerPrice.toLocaleString('en-NG')}</div>
+                    <div className="text-[9px] text-slate-500">per OTP</div>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </Step>
+
+      {/* Step 3: buy */}
+      <Step n={3} title="Get your number" state={selectedService && selectedCountry && !countryOpen && !serviceOpen ? 'open' : 'wait'}>
+        {selectedService && selectedCountry && (
+          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-slate-900 to-slate-950 border border-slate-800/90 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="space-y-1 text-center sm:text-left">
+              <div className="text-xs text-slate-400 flex items-center justify-center sm:justify-start gap-2">
+                <span className="text-xl">
+                  {selectedCountry.flag && selectedCountry.flag !== '🌐' ? selectedCountry.flag : resolveCountryFlag(selectedCountry.name, selectedCountry.code)}
+                </span>
+                <span className="font-semibold text-slate-50">{selectedCountry.name}</span>
+                <span>•</span>
+                <span className="text-emerald-700 font-semibold">{selectedService.name}</span>
+              </div>
+              <div className="flex items-baseline justify-center sm:justify-start gap-2">
+                <span className="text-xs text-slate-400">Total Price:</span>
+                <span className="text-2xl font-extrabold text-slate-50 font-mono">₦{selectedService.customerPrice.toLocaleString('en-NG')}</span>
+                <span className="text-[10px] text-emerald-700 font-medium">(15-min countdown window)</span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 w-full sm:w-auto">
+              {user && walletBalance < selectedService.customerPrice ? (
+                <button
+                  onClick={onOpenFundWallet}
+                  className="w-full sm:w-auto px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-50 font-bold text-xs transition-all shadow-lg shadow-amber-500/20"
+                >
+                  + Fund Wallet to Purchase
+                </button>
+              ) : (
+                <button
+                  id="confirm-buy-number-btn"
+                  onClick={handleBuyNumber}
+                  disabled={purchasing}
+                  className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {purchasing ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin text-slate-50" />
+                      <span>Getting your number...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Get Instant Number</span>
+                      <ArrowRight className="w-4 h-4 text-slate-50" />
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </Step>
     </div>
   );
 };
-
