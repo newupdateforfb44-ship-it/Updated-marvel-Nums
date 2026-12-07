@@ -178,6 +178,9 @@ export interface AdminSettings {
   telegramBotToken: string;
   telegramChatId: string;
   telegramEnabled: boolean;
+  supportTelegramBot: string;
+  supportTelegramEnabled?: boolean;
+  supportWhatsappEnabled?: boolean;
   whatsappNumber: string;
   whatsappSupportName: string;
   whatsappDefaultMessage: string;
