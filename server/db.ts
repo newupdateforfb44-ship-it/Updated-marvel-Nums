@@ -427,6 +427,9 @@ export interface AdminSettings {
   telegramBotToken: string;
   telegramChatId: string;
   telegramEnabled: boolean;
+  supportTelegramBot: string;
+  supportTelegramEnabled: boolean;
+  supportWhatsappEnabled: boolean;
   whatsappNumber: string;
   whatsappSupportName: string;
   whatsappDefaultMessage: string;
@@ -488,6 +491,9 @@ const DEFAULT_SETTINGS: AdminSettings = {
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN || '',
   telegramChatId: process.env.TELEGRAM_CHAT_ID || '',
   telegramEnabled: false,
+  supportTelegramBot: process.env.SUPPORT_TELEGRAM_BOT || '',
+  supportTelegramEnabled: true,
+  supportWhatsappEnabled: true,
   whatsappNumber: '+2348000000000',
   whatsappSupportName: 'Support Desk',
   whatsappDefaultMessage: 'Hello, I need assistance with my account.',
