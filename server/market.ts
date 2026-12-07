@@ -1,4 +1,5 @@
 import { applyAdjust } from './priceAdjust.js';
+import { featureOn, hideOutOfStock } from './pricingCore.js';
 import type { Express, Request, Response, NextFunction } from 'express';
 import { db, MarketOrder, MarketSourceConfig, MarketProduct, User } from './db.js';
 import { registerLogoRoutes } from './logos.js';
@@ -230,7 +231,7 @@ export function registerMarketRoutes(app: Express, deps: Deps) {
   const { requireAuth, requireAdmin, requireAdminOrBot, audit } = deps;
   registerLogoRoutes(app, { requireAdmin, audit });
 
-  const available = (id: string) => meta(id) && sourceConfig(id).enabled && isConfigured(id);
+  const available = (id: string) => meta(id) && sourceConfig(id).enabled && isConfigured(id) && featureOn(id);
 
   // ---- customers
   app.get('/api/market/sources', requireAuth, (_req, res) => {
@@ -246,6 +247,7 @@ export function registerMarketRoutes(app: Express, deps: Deps) {
       const hidden = new Set(cfg.hidden);
       rows = (await getSavedCatalog(id)).filter(i => !hidden.has(i.id)).map(i => ({ id: i.id, name: i.name, category: i.category, price: sellPrice(cfg, i), stock: i.stock, inStock: i.inStock }));
     }
+    if (hideOutOfStock()) rows = rows.filter(r => r.inStock);
     const groups = new Map<string, Row[]>();
     for (const r of rows) { const a = groups.get(r.category) || []; a.push(r); groups.set(r.category, a); }
     return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([category, products]) => ({ category, products }));

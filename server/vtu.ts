@@ -1,5 +1,6 @@
 import type { Express, Request, Response, NextFunction } from 'express';
 import { applyAdjust } from './priceAdjust.js';
+import { featureOn } from './pricingCore.js';
 import crypto from 'crypto';
 import { db, User, VtuOrder } from './db.js';
 
@@ -107,13 +108,13 @@ export function registerVtuRoutes(app: Express, deps: Deps) {
   const ready = (_req: Request, res: Response, next: NextFunction) => {
     const c = vtuConfig();
     if (!c.apiKey) return res.status(503).json({ error: 'Airtime & Data is not available right now.' });
-    if (!c.enabled) return res.status(503).json({ error: c.maintenanceMessage });
+    if (!c.enabled || !featureOn('vtu')) return res.status(503).json({ error: c.maintenanceMessage });
     next();
   };
 
   app.get('/api/vtu/status', requireAuth, (_req, res) => {
     const c = vtuConfig();
-    res.json({ enabled: !!c.apiKey && c.enabled, airtimePct: c.airtimePct, airtimeMin: c.airtimeMin, airtimeMax: c.airtimeMax, message: c.maintenanceMessage });
+    res.json({ enabled: !!c.apiKey && c.enabled && featureOn('vtu'), airtimePct: c.airtimePct, airtimeMin: c.airtimeMin, airtimeMax: c.airtimeMax, message: c.maintenanceMessage });
   });
 
   // networks / cable providers

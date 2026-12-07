@@ -1,5 +1,6 @@
 import { db, DiagnosticsLog } from './db.js';
 import { applyAdjust } from './priceAdjust.js';
+import { fixedPrice, tierPrice, featureOn } from './pricingCore.js';
 
 /**
  * Grizzly SMS (customer API, "sms-activate" style): one address, an `action` and our api_key.
@@ -149,7 +150,13 @@ export class GrizzlyService {
   }
 
   private toNgn(usd: number) { return Math.ceil(Number(usd || 0) * this.rate()); }
-  private price(usd: number) { const providerPrice = this.toNgn(usd); return { providerPrice, customerPrice: db.getSettings() ? this.markup(providerPrice) : providerPrice }; }
+  /** Price order: admin fixed price (country + service) > admin price range > normal markup. */
+  private price(usd: number, ctx?: { countryId: string; service: string; name?: string }) {
+    const providerPrice = this.toNgn(usd);
+    const fixed = ctx ? fixedPrice('bn1', { countryId: ctx.countryId, serviceId: ctx.service, serviceName: ctx.name }) : null;
+    const tier = fixed === null ? tierPrice('bn1', providerPrice) : null;
+    return { providerPrice, customerPrice: fixed !== null ? Math.ceil(fixed) : tier !== null ? tier : db.getSettings() ? this.markup(providerPrice) : providerPrice };
+  }
   private markup(providerPrice: number): number {
     const s = db.getSettings(); const base = Math.max(Number(providerPrice) || 0, 10);
     const v = Math.max(Number(s.markupValue) || 0, 0);
@@ -173,7 +180,7 @@ export class GrizzlyService {
 
   // ---- server list (customers see one server with every country and service)
   public getServers() {
-    return [{ id: 'grizzly', name: 'Server 1 — All Countries & Services', type: 'WORLDWIDE', description: 'Hundreds of services in many countries, with live stock and live prices.', enabled: db.getSettings().grizzlyEnabled !== false && this.isConfigured(), badge: 'Worldwide' }];
+    return [{ id: 'grizzly', name: 'Server 1 — All Countries & Services', type: 'WORLDWIDE', description: 'Hundreds of services in many countries, with live stock and live prices.', enabled: db.getSettings().grizzlyEnabled !== false && featureOn('bn1') && this.isConfigured(), badge: 'Worldwide' }];
   }
 
   // ---- catalogue (cached one hour; the names rarely change)
@@ -209,7 +216,7 @@ export class GrizzlyService {
     for (const [code, info] of Object.entries<any>(byService)) {
       const count = Number(info?.count ?? 0); const cost = Number(info?.cost ?? 0);
       if (!(count > 0) || !(cost > 0)) continue;
-      const p = this.price(cost);
+      const p = this.price(cost, { countryId, service: code, name: names.get(code) || pretty(code) });
       out.push({ code, shortCode: code, name: names.get(code) || pretty(code), icon: ICONS[code] || 'Smartphone', providerPrice: p.providerPrice, customerPrice: p.customerPrice, available: true, count });
     }
     out.sort((a, b) => {
@@ -235,7 +242,7 @@ export class GrizzlyService {
   public async getRealtimePrice(countryId: string, service: string) {
     const q = await this.quote(countryId, service);
     if (!q) return { providerPrice: 0, customerPrice: 0, available: false };
-    const p = this.price(q.costUsd);
+    const p = this.price(q.costUsd, { countryId, service });
     return { providerPrice: p.providerPrice, customerPrice: p.customerPrice, available: true };
   }
 
@@ -252,7 +259,7 @@ export class GrizzlyService {
       const id = r?.activationId ?? r?.id;
       if (!phone || !id) return { success: false, error: 'The provider did not return a number. You were not charged.', rawResponse: JSON.stringify(r).slice(0, 300) };
       const usd = Number(r.activationCost ?? q.costUsd);
-      const p = this.price(usd);
+      const p = this.price(usd, { countryId, service });
       return { success: true, providerOrderId: String(id), phoneNumber: String(phone), providerPrice: p.providerPrice, customerPrice: p.customerPrice, rawResponse: JSON.stringify(r).slice(0, 300) };
     } catch (e: any) { return { success: false, error: e.message }; }
   }

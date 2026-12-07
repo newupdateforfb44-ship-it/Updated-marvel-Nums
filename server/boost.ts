@@ -1,6 +1,7 @@
 import type { Express, Request, Response, NextFunction } from 'express';
 import { db, BoostOrder, BoostServerConfig, BoostStatus, User } from './db.js';
 import { applyAdjust } from './priceAdjust.js';
+import { fixedPrice, tierPrice, featureOn, isPriceServer } from './pricingCore.js';
 
 /**
  * Boosting (social media growth). Every server is a standard SMM panel API: one POST address that takes
@@ -31,7 +32,7 @@ export function serverConfig(id: string): BoostServerConfig {
   };
 }
 export const isConfigured = (id: string) => { const c = serverConfig(id); return !!(c.apiKey && c.apiUrl); };
-export const isAvailable = (id: string) => isConfigured(id) && serverConfig(id).enabled;
+export const isAvailable = (id: string) => isConfigured(id) && serverConfig(id).enabled && featureOn(id);
 
 export class BoostError extends Error {
   constructor(message: string, public status = 400, /** true when we do not know whether the provider accepted the request */ public ambiguous = false) { super(message); }
@@ -93,7 +94,15 @@ export async function fetchServices(serverId: string, force = false): Promise<Bo
 const orderable = (s: BoostService) => /^default$/i.test(s.type);
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-export const per1000 = (s: BoostService, c: BoostServerConfig) => c.overrides?.[s.id] > 0 ? round2(c.overrides[s.id]) : round2(applyAdjust(c.id || '', s.rate * c.rateToNgn * (1 + c.markupPercent / 100), { perUnits: 1, decimals: true }));
+/** Price order: exact override > admin fixed price > admin price range (on the supplier cost per 1,000) > normal markup. */
+function adminPer1000(s: BoostService, c: BoostServerConfig): number | null {
+  if (!isPriceServer(c.id)) return null;
+  const fx = fixedPrice(c.id, { countryId: '', serviceId: s.id });
+  if (fx !== null) return round2(fx);
+  const tr = tierPrice(c.id, s.rate * c.rateToNgn, true);
+  return tr !== null ? round2(tr) : null;
+}
+export const per1000 = (s: BoostService, c: BoostServerConfig) => c.overrides?.[s.id] > 0 ? round2(c.overrides[s.id]) : adminPer1000(s, c) ?? round2(applyAdjust(c.id || '', s.rate * c.rateToNgn * (1 + c.markupPercent / 100), { perUnits: 1, decimals: true }));
 export const chargeFor = (s: BoostService, c: BoostServerConfig, qty: number) => Math.max(1, Math.ceil(per1000(s, c) * qty / 1000 * 100) / 100);
 export const costFor = (s: BoostService, c: BoostServerConfig, qty: number) => round2(s.rate * c.rateToNgn * qty / 1000);
 

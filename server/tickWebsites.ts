@@ -2,6 +2,7 @@ import type { Express, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import { db, User, TickPackage, TickOrder, WebsiteListing } from './db.js';
 import { sendTelegramText } from './telegramService.js';
+import { featureOn } from './pricingCore.js';
 
 /**
  * Telegram Tick: the admin sells packages (for example 3 months). A customer enters a Telegram username, picks a package and pays
@@ -48,8 +49,8 @@ export function registerTickWebsiteRoutes(app: Express, deps: Deps) {
   // which of the two are available (the More services page shows only those)
   app.get('/api/extras/enabled', requireAuth, (_req, res) => {
     res.json({
-      tick: tickSettings().enabled && db.getTickPackages().some(p => p.active !== false),
-      websites: db.getWebsites().some(w => w.published !== false)
+      tick: featureOn('tick') && tickSettings().enabled && db.getTickPackages().some(p => p.active !== false),
+      websites: featureOn('websites') && db.getWebsites().some(w => w.published !== false)
     });
   });
 
@@ -57,12 +58,12 @@ export function registerTickWebsiteRoutes(app: Express, deps: Deps) {
   app.get('/api/telegram-tick/packages', requireAuth, (req, res) => {
     const s = tickSettings();
     res.set('Cache-Control', 'no-store');
-    res.json({ enabled: s.enabled, notice: s.notice, balance: db.getUserById(me(req).id)?.balance ?? 0, packages: db.getTickPackages().filter(p => p.active !== false).map(shapePkg) });
+    res.json({ enabled: s.enabled && featureOn('tick'), notice: s.notice, balance: db.getUserById(me(req).id)?.balance ?? 0, packages: db.getTickPackages().filter(p => p.active !== false).map(shapePkg) });
   });
 
   app.post('/api/telegram-tick/order', requireAuth, (req, res) => {
     const user = me(req);
-    if (!tickSettings().enabled) return res.status(403).json({ error: 'Telegram Tick is not available right now. Please check back later.' });
+    if (!tickSettings().enabled || !featureOn('tick')) return res.status(403).json({ error: 'Telegram Tick is not available right now. Please check back later.' });
     if (user.isRestricted) return res.status(403).json({ error: 'Your account is restricted and cannot buy right now. Please contact support.' });
     const username = cleanUsername(req.body?.username);
     if (!username) return res.status(400).json({ error: 'Enter a valid Telegram username (5 to 32 letters, numbers or underscore).' });
@@ -162,6 +163,7 @@ export function registerTickWebsiteRoutes(app: Express, deps: Deps) {
   // ================= Websites for sale
   app.get('/api/websites', requireAuth, (_req, res) => {
     res.set('Cache-Control', 'no-store');
+    if (!featureOn('websites')) return res.json([]);
     res.json(db.getWebsites().filter(w => w.published !== false).map(shapeSite));
   });
   app.get('/api/admin/websites', requireAdmin, (_req, res) => { res.json(db.getWebsites().map(shapeSite)); });

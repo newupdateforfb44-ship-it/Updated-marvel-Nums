@@ -2,6 +2,7 @@ import type { Express, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import { db, User, SmsOrder } from './db.js';
 import { applyAdjust } from './priceAdjust.js';
+import { fixedPrice, tierPrice, featureOn } from './pricingCore.js';
 
 /**
  * SMS-Cool: three services on one provider and one API key.
@@ -101,6 +102,13 @@ function sell(cfg: SmsCoolConfig, kind: Kind, usd: number, meta: { name?: string
     if (o.country) { if (String(o.country).toLowerCase() === country) { best = o; break; } } else best = best || o;
   }
   if (best) return { cost, price: Math.ceil(best.price), override: true };
+  if (kind === 'num') {
+    // Admin pricing: an exact price for this country + service, then the admin's price ranges.
+    const fx = fixedPrice('bn2', { countryId: meta.country, serviceName: meta.name });
+    if (fx !== null) return { cost, price: Math.ceil(fx), override: true };
+    const tr = tierPrice('bn2', cost);
+    if (tr !== null) return { cost, price: tr, override: false };
+  }
   const pct = kind === 'num' ? cfg.markupPercent : kind === 'email' ? cfg.emailMarkupPercent : cfg.rentalMarkupPercent;
   const fix = kind === 'num' ? cfg.markupNgn : kind === 'email' ? cfg.emailMarkupNgn : cfg.rentalMarkupNgn;
   const price = Math.max(cost, Math.ceil(cost * (1 + pct / 100) + fix));
@@ -148,10 +156,11 @@ function claimRefund(id: string, status: string, description: string, err?: stri
 }
 
 type Guard = 'enabled' | 'emailEnabled' | 'rentalEnabled';
+const FLAG_FEATURE: Record<Guard, string> = { enabled: 'bn2', emailEnabled: 'email', rentalEnabled: 'rental' };
 const guard = (flag: Guard, name: string) => (_req: Request, res: Response, next: NextFunction) => {
   const c = smsConfig();
   if (!c.apiKey) return res.status(503).json({ error: `${name} is not available right now.` });
-  if (c[flag] === false) return res.status(503).json({ error: `${name} is temporarily unavailable.` });
+  if (c[flag] === false || !featureOn(FLAG_FEATURE[flag])) return res.status(503).json({ error: `${name} is temporarily unavailable.` });
   next();
 };
 
@@ -289,6 +298,15 @@ const base = (userId: string, ref: string, kind: SmsOrder['kind'], price: number
   ({ id: newId('sms'), kind, userId, ref, price, providerCost, status: 'pending', debited: false, refunded: false, lastError: '', createdAt: Date.now(), updatedAt: Date.now() });
 
 // ------------------------------------------------------------------ routes
+/** Admin pricing screen: browse Server II (sub-server -> country -> service) with cost and current price. */
+export async function adminBrowseServerII(server?: unknown, country?: string) {
+  const sv = server ? await okServer(server) : 0;
+  if (!sv) return { servers: (await serverList()).map((x: any) => ({ id: String(x.server_number), name: x.name })) };
+  if (!country || !/^\d{1,6}$/.test(country)) return { countries: (await countriesFor(sv)).map(c => ({ id: c.id, name: c.name })) };
+  const cfg = smsConfig();
+  return { services: (await servicesFor(sv, country, true)).map(x => { const p = sell(cfg, 'num', x.usd, { name: x.name, country }); return { id: x.id, name: x.name, cost: p.cost, price: p.price, fixed: p.override }; }) };
+}
+
 export function registerSmsCoolRoutes(app: Express, deps: Deps) {
   const { requireAuth, requireAdmin, audit } = deps;
   const me = (req: Request) => (req as any).user as User;
@@ -301,7 +319,7 @@ export function registerSmsCoolRoutes(app: Express, deps: Deps) {
   // which of the three are switched on (the app shows only those)
   app.get('/api/sms/enabled', requireAuth, (_req, res) => {
     const c = smsConfig(); const ok = !!c.apiKey;
-    res.json({ numbers: ok && c.enabled, email: ok && c.emailEnabled, rental: ok && c.rentalEnabled });
+    res.json({ numbers: ok && c.enabled && featureOn('bn2'), email: ok && c.emailEnabled && featureOn('email'), rental: ok && c.rentalEnabled && featureOn('rental') });
   });
 
   // ===== Server II
