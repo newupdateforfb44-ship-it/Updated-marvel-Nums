@@ -861,6 +861,9 @@ app.get('/api/payment-methods', (req, res) => {
 app.get('/api/support-settings', (req, res) => {
   const settings = db.getSettings();
   res.json({
+    supportTelegramBot: settings.supportTelegramBot || '',
+    supportTelegramEnabled: settings.supportTelegramEnabled !== false,
+    supportWhatsappEnabled: settings.supportWhatsappEnabled !== false,
     whatsappNumber: settings.whatsappNumber,
     whatsappSupportName: settings.whatsappSupportName,
     whatsappDefaultMessage: settings.whatsappDefaultMessage
@@ -1316,6 +1319,9 @@ app.put('/api/admin/settings', requireAdmin, (req, res) => {
     telegramBotToken,
     telegramChatId,
     telegramEnabled,
+    supportTelegramBot,
+    supportTelegramEnabled,
+    supportWhatsappEnabled,
     whatsappNumber,
     whatsappSupportName,
     whatsappDefaultMessage
@@ -1334,6 +1340,14 @@ app.put('/api/admin/settings', requireAdmin, (req, res) => {
   if (telegramBotToken !== undefined) updates.telegramBotToken = String(telegramBotToken).trim();
   if (telegramChatId !== undefined) updates.telegramChatId = String(telegramChatId).trim();
   if (telegramEnabled !== undefined) updates.telegramEnabled = Boolean(telegramEnabled);
+  if (supportTelegramBot !== undefined) {
+    // accepts @name, name or https://t.me/name; stored as the bare username
+    const name = String(supportTelegramBot).trim().replace(/^https?:\/\/(www\.)?(t|telegram)\.me\//i, '').replace(/^@/, '').replace(/[/?].*$/, '');
+    if (name && !/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(name)) return res.status(400).json({ error: 'Enter the bot username, for example MarvelNumsSupportBot.' });
+    updates.supportTelegramBot = name;
+  }
+  if (supportTelegramEnabled !== undefined) updates.supportTelegramEnabled = Boolean(supportTelegramEnabled);
+  if (supportWhatsappEnabled !== undefined) updates.supportWhatsappEnabled = Boolean(supportWhatsappEnabled);
   if (whatsappNumber !== undefined) updates.whatsappNumber = String(whatsappNumber).trim();
   if (whatsappSupportName !== undefined) updates.whatsappSupportName = String(whatsappSupportName).trim();
   if (whatsappDefaultMessage !== undefined) updates.whatsappDefaultMessage = String(whatsappDefaultMessage).trim();
