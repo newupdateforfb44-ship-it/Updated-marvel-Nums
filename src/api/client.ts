@@ -340,6 +340,9 @@ export const api = {
   // Support
   async getSupportSettings() {
     return request<{
+      supportTelegramBot: string;
+      supportTelegramEnabled: boolean;
+      supportWhatsappEnabled: boolean;
       whatsappNumber: string;
       whatsappSupportName: string;
       whatsappDefaultMessage: string;
