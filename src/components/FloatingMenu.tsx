@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LayoutGrid, X, PhoneCall, Wallet, Headphones, Image as ImageIcon, Wrench, Rocket, Store, Layers } from 'lucide-react';
 import { navigate, usePath } from '../router';
 import { api } from '../api/client';
+import { useFeatures } from '../features';
 
 interface FloatingMenuProps {
   onOpenFundWallet: () => void;
@@ -27,6 +28,7 @@ const BTN = 48; // size of each round tool button, in px
 export const FloatingMenu: React.FC<FloatingMenuProps> = ({ onOpenFundWallet, activeOrdersCount }) => {
   const [open, setOpen] = useState(false);
   const path = usePath();
+  const feats = useFeatures();
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => { setOpen(false); }, [path]);
@@ -44,16 +46,18 @@ export const FloatingMenu: React.FC<FloatingMenuProps> = ({ onOpenFundWallet, ac
     }).catch(() => {});
   };
 
-  const items: { icon: React.ElementType; title: string; badge?: number; run: () => void }[] = [
+  const allItems: { icon: React.ElementType; title: string; badge?: number; to?: string; run: () => void }[] = [
     { icon: PhoneCall, title: 'Buy number', badge: activeOrdersCount, run: () => navigate('/buy') },
     { icon: Wallet, title: 'Fund wallet', run: onOpenFundWallet },
     { icon: Headphones, title: 'Support', run: openSupport },
-    { icon: Rocket, title: 'Boosting', run: () => navigate('/boosting') },
-    { icon: Store, title: 'Market', run: () => navigate('/marketplace') },
-    { icon: ImageIcon, title: 'Pictures', run: () => navigate('/pictures') },
-    { icon: Wrench, title: 'Tools', run: () => navigate('/tools') },
+    { icon: Rocket, title: 'Boosting', to: '/boosting', run: () => navigate('/boosting') },
+    { icon: Store, title: 'Market', to: '/marketplace', run: () => navigate('/marketplace') },
+    { icon: ImageIcon, title: 'Pictures', to: '/pictures', run: () => navigate('/pictures') },
+    { icon: Wrench, title: 'Tools', to: '/tools', run: () => navigate('/tools') },
     { icon: Layers, title: 'More', run: () => navigate('/more') }
   ];
+
+  const items = allItems.filter(i => !i.to || feats.pageOn(i.to));
 
   const place = (i: number) => {
     let n = i;

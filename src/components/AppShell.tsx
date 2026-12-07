@@ -9,6 +9,7 @@ import { FloatingMenu } from './FloatingMenu';
 import { Logo } from './ui/Logo';
 import { InstallBanner, InstallButton } from '../pwa/install';
 import { useConfig } from '../config';
+import { useFeatures } from '../features';
 import { api } from '../api/client';
 import { User, UserNotification } from '../types';
 
@@ -46,6 +47,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   onOpenFundWallet, onLogout, onMarkNotificationsRead, children
 }) => {
   const { brandName } = useConfig();
+  const feats = useFeatures();
   const path = usePath();
   const [bellOpen, setBellOpen] = useState(false);
   const [resent, setResent] = useState(false);
@@ -75,7 +77,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       <aside className="hidden lg:flex sticky top-0 h-screen flex-col border-r border-slate-800/80 bg-slate-950 px-4 py-5">
         <Link to="/dashboard" className="px-2 mb-8"><Logo name={brandName} /></Link>
         <nav className="space-y-1 flex-1 overflow-y-auto -mr-2 pr-2">
-          {NAV_ITEMS.map(item => (
+          {NAV_ITEMS.filter(item => feats.pageOn(item.to)).map(item => (
             <Link
               key={item.to}
               to={item.to}
@@ -181,7 +183,7 @@ export const AppShell: React.FC<AppShellProps> = ({
 
       {/* Mobile tab bar */}
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-6 border-t border-slate-800 bg-slate-950/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)]">
-        {['/dashboard', '/buy', '/numbers', '/marketplace', '/wallet', '/profile'].map(to => NAV_ITEMS.find(n => n.to === to)!).map(item => (
+        {['/dashboard', '/buy', '/numbers', feats.pageOn('/marketplace') ? '/marketplace' : '/orders', '/wallet', '/profile'].map(to => NAV_ITEMS.find(n => n.to === to)!).map(item => (
           <Link key={item.to} to={item.to} className={`relative flex flex-col items-center gap-1 pt-3 pb-3 text-[11px] font-semibold transition-colors ${isActive(item.to) ? 'text-emerald-700' : 'text-slate-500'}`}>
             {isActive(item.to) && <span className="absolute top-0 inset-x-[28%] h-0.5 rounded-b-full bg-emerald-500" />}
             <item.icon className="w-6 h-6" />
