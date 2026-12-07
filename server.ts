@@ -21,6 +21,8 @@ import { verifyGoogleIdToken } from './server/google.js';
 import { registerBoostRoutes, startBoostPoller } from './server/boost.js';
 import { registerMarketRoutes, startMarketPoller } from './server/market.js';
 import { registerPriceAdjustRoutes } from './server/priceAdjust.js';
+import { registerPricingAdminRoutes } from './server/pricingAdmin.js';
+import { featureOn, hideOutOfStock } from './server/pricingCore.js';
 import { registerExtraRoutes, startRestockWatcher } from './server/extras.js';
 import { registerDatabaseRoutes } from './server/databaseRoutes.js';
 import { registerSmsCoolRoutes, startSmsCoolPoller } from './server/smscool.js';
@@ -498,7 +500,7 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
     if (serverId !== 'grizzly') {
       return res.status(400).json({ error: 'Please choose Grizzly SMS.' });
     }
-    if (settings.grizzlyEnabled === false || !grizzlyService.isConfigured()) {
+    if (settings.grizzlyEnabled === false || !featureOn('bn1') || !grizzlyService.isConfigured()) {
       return res.status(400).json({ error: 'Numbers are temporarily unavailable. Please try again later.' });
     }
 
@@ -1615,7 +1617,11 @@ app.get('/api/products', requireAuth, (req, res) => {
   const user = (req as any).user as User;
   const cat = String(req.query.category || '');
   if (!(CATEGORIES as readonly string[]).includes(cat)) return res.status(400).json({ error: 'Unknown category.' });
-  res.json({ products: db.getProducts(cat as Product['category']).filter(p => p.isActive).map(p => productCard(p, user.id)) });
+  if (!featureOn(cat)) return res.json({ products: [], unavailable: true });
+  let cards = db.getProducts(cat as Product['category']).filter(p => p.isActive).map(p => productCard(p, user.id));
+  // Admin "hide out of stock": sold-out items disappear until they are restocked (items the customer already owns stay).
+  if (hideOutOfStock()) cards = cards.filter(c => !c.soldOut || c.owned);
+  res.json({ products: cards });
 });
 
 /** Everything the customer bought, with the access details and tutorial. */
@@ -1637,7 +1643,7 @@ app.post('/api/products/:id/buy', requireAuth, (req, res) => {
   const user = db.getUserById(((req as any).user as User).id)!;
   if (user.isRestricted) return res.status(403).json({ error: 'Your account is restricted and cannot buy right now. Please contact support.' });
   const p = db.getProductById(req.params.id);
-  if (!p || !p.isActive) return res.status(404).json({ error: 'This item is not available.' });
+  if (!p || !p.isActive || !featureOn(p.category)) return res.status(404).json({ error: 'This item is not available.' });
   if (db.getProductPurchasesByUser(user.id).some(x => x.productId === p.id && !x.refunded)) {
     return res.status(400).json({ error: 'You already own this item. Open it from "My purchases".' });
   }
@@ -1807,6 +1813,7 @@ app.post('/api/admin/product-purchases/:id/refund', requireAdmin, (req, res) => 
 registerBoostRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
 registerMarketRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
 registerPriceAdjustRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
+registerPricingAdminRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
 registerExtraRoutes(app, { requireAuth, requireAdmin, requireAdminOrBot, audit });
 registerDatabaseRoutes(app, { requireAdmin, audit });
 registerSmsCoolRoutes(app, { requireAuth, requireAdmin, audit });
