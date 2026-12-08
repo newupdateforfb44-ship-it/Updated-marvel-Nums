@@ -16,7 +16,7 @@ export function useFeatures() {
   const anyOn = (...keys: string[]) => keys.some(on);
   /** true when this menu page should be shown (every feature behind it is not switched off) */
   const pageOn = (to: string) =>
-    to === '/marketplace' ? anyOn('mk1', 'mk2', 'mk3', 'manual')
+    to === '/marketplace' ? anyOn('mk1', 'mk2', 'mk3', 'mk4', 'manual')
     : to === '/boosting' ? anyOn('boost1', 'boost2')
     : to === '/pictures' ? on('picture')
     : to === '/tools' ? on('tool')
