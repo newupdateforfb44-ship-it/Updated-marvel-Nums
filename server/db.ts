@@ -213,6 +213,8 @@ export interface MarketSourceConfig {
   hidden: string[];
   /** Your own selling price for single products, by provider product id */
   overrides: Record<string, number>;
+  /** Flat naira markup per category; replaces the normal profit for that category */
+  categoryMarkup?: Record<string, number>;
 }
 
 /** A product you stock yourself and fill from the admin panel. */

@@ -96,6 +96,7 @@ export const FEATURES = [
   { key: 'mk1', group: 'Marketplace', label: 'Marketplace 1' },
   { key: 'mk2', group: 'Marketplace', label: 'Marketplace 2' },
   { key: 'mk3', group: 'Marketplace', label: 'Marketplace 3' },
+  { key: 'mk4', group: 'Marketplace', label: 'Marketplace 4' },
   { key: 'manual', group: 'Marketplace', label: 'Our Stock (manual)' },
   { key: 'picture', group: 'Shop', label: 'Working Pictures' },
   { key: 'tool', group: 'Shop', label: 'Tools' },

@@ -1,3 +1,4 @@
+import { usdRate } from './addons.js';
 import type { Express, Request, Response, NextFunction } from 'express';
 import { db, BoostOrder, BoostServerConfig, BoostStatus, User } from './db.js';
 import { applyAdjust } from './priceAdjust.js';
@@ -25,7 +26,7 @@ export function serverConfig(id: string): BoostServerConfig {
     apiUrl: saved?.apiUrl || meta?.defaultUrl || '',
     apiKey: saved?.apiKey || (meta ? process.env[meta.envKey] || '' : ''),
     enabled: saved?.enabled ?? true,
-    rateToNgn: saved?.rateToNgn && saved.rateToNgn > 0 ? saved.rateToNgn : DEFAULT_RATE,
+    rateToNgn: saved?.rateToNgn === 1 ? 1 : usdRate(), // 1 = a naira-priced provider; otherwise the site dollar rate
     markupPercent: saved?.markupPercent !== undefined && saved.markupPercent >= 0 ? saved.markupPercent : DEFAULT_MARKUP,
     hidden: saved?.hidden || [],
     overrides: saved?.overrides || {}

@@ -17,6 +17,7 @@ export const PRICE_PROVIDERS = [
   { key: 'mk1', label: 'Marketplace Provider 1', unit: 'per item' },
   { key: 'mk2', label: 'Marketplace Provider 2', unit: 'per item' },
   { key: 'mk3', label: 'Marketplace Provider 3', unit: 'per item' },
+  { key: 'mk4', label: 'Marketplace Provider 4', unit: 'per item' },
   { key: 'vtu', label: 'Airtime & Data (VTU)', unit: 'per purchase' }
 ];
 const KEYS = new Set(PRICE_PROVIDERS.map(p => p.key));

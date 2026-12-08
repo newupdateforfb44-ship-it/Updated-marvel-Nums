@@ -1,3 +1,5 @@
+import { usdRate } from './addons.js';
+import { groupOf, byPopularity, PINNED, uuidFrom, accountText } from './accszone.js';
 import { applyAdjust } from './priceAdjust.js';
 import { featureOn, hideOutOfStock } from './pricingCore.js';
 import type { Express, Request, Response, NextFunction } from 'express';
@@ -11,11 +13,12 @@ import { registerLogoRoutes } from './logos.js';
  *  - manual is your own stock, filled from the admin panel.
  * Every order remembers its source, so a problem with an account can be traced to where it was bought.
  */
-type Style = 'v1' | 'reseller' | 'manual';
+type Style = 'v1' | 'reseller' | 'accszone' | 'manual';
 export const MARKET_SOURCES: { id: string; style: Style; defaultLabel: string; defaultUrl: string; envKey: string }[] = [
   { id: 'mk1', style: 'v1', defaultLabel: 'Marketplace 1', defaultUrl: 'https://rakibsocials.com/api/v1', envKey: 'MARKET1_API_KEY' },
   { id: 'mk2', style: 'reseller', defaultLabel: 'Marketplace 2', defaultUrl: 'https://api.sujandepartment.com', envKey: 'MARKET2_API_KEY' },
   { id: 'mk3', style: 'v1', defaultLabel: 'Marketplace 3', defaultUrl: 'https://lucylynxsocials.com/api/v1', envKey: 'MARKET3_API_KEY' },
+  { id: 'mk4', style: 'accszone', defaultLabel: 'Marketplace 4', defaultUrl: 'https://accszone.com/api/v1', envKey: 'MARKET4_API_KEY' },
   { id: 'manual', style: 'manual', defaultLabel: 'Our Stock', defaultUrl: '', envKey: '' }
 ];
 const meta = (id: string) => MARKET_SOURCES.find(s => s.id === id);
@@ -34,7 +37,8 @@ export function sourceConfig(id: string): MarketSourceConfig {
     markupPercent: saved?.markupPercent !== undefined && saved.markupPercent >= 0 ? saved.markupPercent : 20,
     markupFixed: saved?.markupFixed !== undefined && saved.markupFixed >= 0 ? saved.markupFixed : 0,
     hidden: saved?.hidden || [],
-    overrides: saved?.overrides || {}
+    overrides: saved?.overrides || {},
+    categoryMarkup: saved?.categoryMarkup || {}
   };
 }
 const isManual = (id: string) => meta(id)?.style === 'manual';
@@ -51,7 +55,7 @@ function baseUrl(id: string): string {
   return m.style === 'reseller' && !/\/reseller\/v1$/i.test(url) ? `${url}/reseller/v1` : url;
 }
 
-async function http(id: string, method: 'GET' | 'POST', path: string, opts: { query?: Record<string, string>; body?: unknown } = {}): Promise<any> {
+async function http(id: string, method: 'GET' | 'POST', path: string, opts: { query?: Record<string, string>; body?: unknown; wait?: number } = {}): Promise<any> {
   const cfg = sourceConfig(id);
   if (!cfg.apiKey || !cfg.apiUrl) throw new MarketError('This source is not set up yet.', 503);
   const qs = opts.query ? '?' + new URLSearchParams(opts.query).toString() : '';
@@ -61,7 +65,7 @@ async function http(id: string, method: 'GET' | 'POST', path: string, opts: { qu
   try {
     const r = await fetch(baseUrl(id) + path + qs, {
       method,
-      headers: { Authorization: `Bearer ${cfg.apiKey}`, Accept: 'application/json', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { ...(meta(id)!.style === 'accszone' ? { 'X-API-Key': cfg.apiKey } : { Authorization: `Bearer ${cfg.apiKey}` }), Accept: 'application/json', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
       signal: ctrl.signal
     });
@@ -77,6 +81,10 @@ async function http(id: string, method: 'GET' | 'POST', path: string, opts: { qu
   }
   const code = data && typeof data.error === 'string' ? data.error : '';
   const detail = data && (typeof data.detail === 'string' ? data.detail : typeof data.message === 'string' ? data.message : '') || code || `HTTP ${status}`;
+  if (status === 429 && method === 'GET' && meta(id)!.style === 'accszone' && (opts as any).wait) {
+    await new Promise(r => setTimeout(r, 61_000));
+    return http(id, method, path, { ...opts, wait: (opts as any).wait - 1 } as any);
+  }
   // A 4xx means the provider refused. A 5xx may or may not have gone through.
   throw new MarketError(detail, status, status >= 500, code);
 }
@@ -130,10 +138,24 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
         for (const r of rows) { const n = normalize(r, catNames); if (n) items.push(n); }
         if (!d?.count && rows.length < 2) break;
       }
+    } else if (style === 'accszone') {
+      // The whole list is read and filtered here, so a category the provider names just "X" is not missed.
+      for (let page = 1; page <= 300; page++) {
+        const d = await http(id, 'GET', '/listings', { query: { per_page: '100', page: String(page) }, wait: 5 });
+        const rows = arrayIn(d);
+        for (const r of rows) {
+          const group = groupOf(String(r?.title || ''), String(r?.category?.title || ''));
+          const price = num(r?.price);
+          if (!group || r?.id === undefined || price === null || price <= 0) continue;
+          const stock = Math.max(0, num(r.available_stock) ?? 0);
+          items.push({ id: String(r.id), name: String(r.title || 'Account').slice(0, 200), category: group, price, stock, inStock: stock > 0 }); // price is in USD
+        }
+        if (!rows.length || !(Number(d?.meta?.current_page) < Number(d?.meta?.last_page))) break;
+      }
     } else {
       for (const r of arrayIn(await http(id, 'GET', '/products'))) { const n = normalize(r, catNames); if (n) items.push(n); }
     }
-    const uniq = [...new Map(items.map(i => [i.id, i])).values()].slice(0, 4000);
+    const uniq = [...new Map(items.map(i => [i.id, i])).values()].slice(0, style === 'accszone' ? 20000 : 4000);
     cache.set(id, { at: Date.now(), list: uniq });
     return uniq;
   } catch (e) {
@@ -156,23 +178,28 @@ function refreshInBackground(id: string): Promise<MarketItem[]> {
   return p;
 }
 /** Instant: memory, then the saved copy. Only waits for the provider the very first time, when nothing is saved yet. */
+/** Dollar-priced sources are saved in USD and converted on every read, so a new rate applies at once. */
+const inNaira = (id: string, list: MarketItem[]) => meta(id)?.style === 'accszone' ? list.map(i => ({ ...i, price: round2(i.price * usdRate()) })) : list;
 export async function getSavedCatalog(id: string): Promise<MarketItem[]> {
   const mem = cache.get(id);
   const snap = db.getMarketCatalog(id);
   const best = mem && (!snap || mem.at >= snap.at) ? { at: mem.at, items: mem.list } : snap ? { at: snap.at, items: snap.items as MarketItem[] } : null;
-  if (!best) return refreshInBackground(id);
-  if (Date.now() - best.at > REFRESH_MS) refreshInBackground(id).catch(() => {});
-  return best.items;
+  const slow = meta(id)?.style === 'accszone'; // rate limited: never make a page wait for it
+  if (!best) { const p = refreshInBackground(id); if (slow) { p.catch(() => {}); return []; } return inNaira(id, await p); }
+  if (Date.now() - best.at > (slow ? 30 * 60_000 : REFRESH_MS)) refreshInBackground(id).catch(() => {});
+  return inNaira(id, best.items);
 }
 export function startMarketPoller() {
-  const tick = () => { for (const s of MARKET_SOURCES) if (!isManual(s.id) && sourceConfig(s.id).enabled && isConfigured(s.id)) refreshInBackground(s.id).catch(() => {}); };
+  const tick = () => { for (const s of MARKET_SOURCES) if (!isManual(s.id) && sourceConfig(s.id).enabled && isConfigured(s.id)) (s.style === 'accszone' ? getSavedCatalog(s.id) : refreshInBackground(s.id)).catch(() => {}); };
   setTimeout(tick, 3000);
   setInterval(tick, 5 * 60_000).unref?.();
 }
 
 export const sellPrice = (cfg: MarketSourceConfig, it: MarketItem) => {
   const o = cfg.overrides[it.id];
-  if (typeof o === 'number' && o > 0) return round2(o);
+  if (typeof o === 'number' && o > 0) return round2(cfg.id === 'mk4' ? Math.max(o, it.price + 1) : o); // never below dollar cost
+  const flat = cfg.categoryMarkup?.[it.category];
+  if (typeof flat === 'number') { const p = round2(it.price + flat); return cfg.id ? applyAdjust(cfg.id, p, { decimals: true, floor: it.price }) : p; }
   const raw = Math.max(1, round2(it.price * (1 + cfg.markupPercent / 100) + cfg.markupFixed));
   return cfg.id ? applyAdjust(cfg.id, raw, { decimals: true, floor: it.price }) : raw;
 };
@@ -250,7 +277,7 @@ export function registerMarketRoutes(app: Express, deps: Deps) {
     if (hideOutOfStock()) rows = rows.filter(r => r.inStock);
     const groups = new Map<string, Row[]>();
     for (const r of rows) { const a = groups.get(r.category) || []; a.push(r); groups.set(r.category, a); }
-    return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([category, products]) => ({ category, products }));
+    return [...groups.entries()].sort((a, b) => byPopularity(a[0], b[0])).map(([category, products]) => ({ category, products }));
   };
   const visibleSources = () => MARKET_SOURCES.filter(s => available(s.id) && (!isManual(s.id) || manualItems().length > 0));
 
@@ -308,7 +335,7 @@ export function registerMarketRoutes(app: Express, deps: Deps) {
     let item: MarketItem | undefined;
     try {
       const stale = (cache.get(sourceId)?.at || 0) < now - 20_000;
-      item = (await fetchCatalog(sourceId, stale)).find(i => i.id === productId);
+      item = (meta(sourceId)!.style === 'accszone' ? await getSavedCatalog(sourceId) : await fetchCatalog(sourceId, stale)).find(i => i.id === productId);
     } catch { return res.status(502).json({ error: 'The marketplace is not available right now. Please try again shortly.' }); }
     if (!item || cfg.hidden.includes(item.id)) return res.status(404).json({ error: 'This item is no longer available.' });
     if (!item.inStock || (item.stock !== null && item.stock < qty)) return res.status(409).json({ error: 'Sorry, there is not enough left of this item.' });
@@ -324,14 +351,19 @@ export function registerMarketRoutes(app: Express, deps: Deps) {
     let providerOrderId = ''; let keys: string[] = []; let cost = round2(item.price * qty); let status: MarketOrder['status'] = 'DELIVERED'; let note = '';
     try {
       const style = meta(sourceId)!.style;
-      const r = style === 'v1'
+      const r = style === 'accszone'
+        ? await http(sourceId, 'POST', '/purchase', { body: { ad_id: Number(item.id), quantity: qty, client_reference: uuidFrom(orderId) } }).then(d => {
+            const x = d?.data || {}; const usd = Number(x.amount);
+            return { order_id: x.order_id, charge: usd > 0 ? round2(usd * usdRate()) : undefined, keys: (Array.isArray(x.accounts) ? x.accounts : []).map(accountText) };
+          })
+        : style === 'v1'
         ? await http(sourceId, 'POST', '/buy', { body: { product: Number.isNaN(Number(item.id)) ? item.id : Number(item.id), quantity: qty } })
         : await http(sourceId, 'POST', '/orders', { body: { product_id: Number.isNaN(Number(item.id)) ? item.id : Number(item.id), quantity: qty } });
       providerOrderId = pickOrderId(r);
       const c = pickCharge(r); if (c !== null) cost = round2(c);
       keys = extractKeys(r);
       if (keys.length === 0) { status = 'REVIEW'; note = `The provider accepted the order but no accounts could be read from its answer. Raw answer: ${JSON.stringify(r).slice(0, 1500)}`; }
-      cache.delete(sourceId); refreshInBackground(sourceId).catch(() => {});
+      if (style !== 'accszone') { cache.delete(sourceId); refreshInBackground(sourceId).catch(() => {}); }
     } catch (e: any) {
       const err = e instanceof MarketError ? e : new MarketError('Unexpected error', 500, true);
       console.error(`[market] buy failed on ${sourceId} (product ${item.id}): ${err.status} ${err.message}`);
@@ -382,11 +414,41 @@ export function registerMarketRoutes(app: Express, deps: Deps) {
   app.post('/api/admin/market/:source/test', requireAdmin, async (req, res) => {
     const id = sourceOr404(req, res); if (!id || isManual(id)) return res.status(400).json({ error: 'Nothing to test here.' });
     try {
+      if (meta(id)!.style === 'accszone') {
+        const d = await http(id, 'GET', '/user/balance');
+        refreshInBackground(id).catch(() => {});
+        const n = (await getSavedCatalog(id)).length;
+        return res.json({ ok: true, balance: d?.data?.balance ?? null, currency: 'USD', products: n, sample: n ? 'Key works.' : 'Key works. Products are downloading; this can take a few minutes.', rawBalance: '' });
+      }
       const bal = await http(id, 'GET', '/balance');
       const list = await refreshInBackground(id);
       const sample = list[0];
       res.json({ ok: true, balance: bal?.balance ?? bal?.data?.balance ?? null, currency: bal?.currency ?? bal?.data?.currency ?? '', products: list.length, sample: sample ? `${sample.name} • ${sample.category} • ₦${sample.price} • stock ${sample.stock ?? 'unknown'}` : 'No products were returned.', rawBalance: JSON.stringify(bal).slice(0, 300) });
     } catch (e: any) { res.json({ ok: false, error: e.message || 'Failed', status: e.status || 0 }); }
+  });
+
+  app.get('/api/admin/market/:source/categories', requireAdmin, async (req, res, next) => {
+    if (isManual(String(req.params.source))) return next();
+    const id = sourceOr404(req, res); if (!id) return;
+    try {
+      const cfg = sourceConfig(id);
+      const counts = new Map<string, number>((id === 'mk4' ? PINNED : []).map(c => [c, 0]));
+      for (const i of await getSavedCatalog(id)) counts.set(i.category, (counts.get(i.category) || 0) + 1);
+      res.json({ categories: [...counts.keys()].sort(byPopularity).map(name => ({ name, products: counts.get(name)!, markup: cfg.categoryMarkup?.[name] ?? null })) });
+    } catch (e: any) { res.status(502).json({ error: e.message || 'Could not load categories.' }); }
+  });
+
+  /** body: { category, amount } adds that many naira to cost; amount null resets. */
+  app.post('/api/admin/market/:source/category-markup', requireAdmin, (req, res) => {
+    const id = sourceOr404(req, res); if (!id || isManual(id)) return;
+    const category = clean(req.body?.category, 80); const amount = req.body?.amount;
+    if (!category) return res.status(400).json({ error: 'Choose a category.' });
+    const cfg = sourceConfig(id); const map = { ...(cfg.categoryMarkup || {}) };
+    if (amount === null || amount === '' || amount === undefined) delete map[category];
+    else { const n = Number(amount); if (!Number.isFinite(n) || n < 0 || n > 1_000_000) return res.status(400).json({ error: 'Type 0 or more.' }); map[category] = n; }
+    db.updateSettings({ market: { ...(db.getSettings().market || {}), [id]: { ...cfg, categoryMarkup: map } } });
+    audit(req, 'MARKET_SETTINGS', { type: 'market-source', id, label: category }, `Category markup: ${map[category] ?? 'reset'}`);
+    res.json({ success: true });
   });
 
   app.get('/api/admin/market/:source/products', requireAdmin, async (req, res, next) => {
@@ -395,7 +457,9 @@ export function registerMarketRoutes(app: Express, deps: Deps) {
     const id = sourceOr404(req, res); if (!id) return;
     try {
       const cfg = sourceConfig(id); const hidden = new Set(cfg.hidden);
-      const list = req.query.refresh === '1' ? await refreshInBackground(id) : await getSavedCatalog(id);
+      if (req.query.refresh === '1') { const p = refreshInBackground(id); if (id !== 'mk4') await p; else p.catch(() => {}); }
+      const only = String(req.query.category || '');
+      const list = (await getSavedCatalog(id)).filter(i => !only || i.category === only);
       res.json({ products: list.map(i => ({ ...i, sellPrice: sellPrice(cfg, i), hidden: hidden.has(i.id), override: cfg.overrides[i.id] ?? null })) });
     } catch (e: any) { res.status(e.status && e.status < 600 ? 502 : 502).json({ error: e.message || 'Could not load products.' }); }
   });
