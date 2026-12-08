@@ -86,7 +86,7 @@ const Settings: React.FC<{ server: AdminBoostServer; reload: () => void; onFeedb
           <label className={label}>API key {server.keyConfigured && <span className="normal-case text-slate-500 font-mono">(saved: {server.keyMasked})</span>}</label>
           <input type="password" autoComplete="off" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={server.keyConfigured ? 'Leave empty to keep the saved key' : 'Paste the provider API key'} className={input} />
         </div>
-        <div><label className={label}>₦ for 1 dollar (provider prices are in USD)</label><input type="number" min="1" value={rate} onChange={e => setRate(e.target.value)} className={input} /></div>
+        <div><label className={label}>Dollar rate (change it in Admin → Dollar Rate)</label><input readOnly type="number" min="1" value={rate} onChange={e => setRate(e.target.value)} className={input} /></div>
         <div><label className={label}>Your profit (%)</label><input type="number" min="0" value={markup} onChange={e => setMarkup(e.target.value)} className={input} /></div>
       </div>
       <p className="text-[11px] text-slate-500 leading-relaxed">Customer price = provider price × dollar rate × (1 + profit%). Update the dollar rate when the market moves, so you never sell below cost. Example: provider price $0.90 per 1000 at ₦{rate || '0'} and {markup || '0'}% profit sells for {money(0.9 * (Number(rate) || 0) * (1 + (Number(markup) || 0) / 100))} per 1000.</p>

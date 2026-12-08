@@ -17,7 +17,7 @@ const money = (n: number) => `₦${n.toLocaleString('en-NG', { maximumFractionDi
 
 // One colour per source so an order can be traced to where it was bought at a glance.
 const SRC_CLS: Record<string, string> = {
-  mk1: 'bg-sky-500/15 text-sky-700', mk2: 'bg-violet-500/15 text-violet-700', mk3: 'bg-orange-500/15 text-orange-700', manual: 'bg-emerald-500/15 text-emerald-700'
+  mk1: 'bg-sky-500/15 text-sky-700', mk2: 'bg-violet-500/15 text-violet-700', mk3: 'bg-orange-500/15 text-orange-700', mk4: 'bg-pink-500/15 text-pink-700', manual: 'bg-emerald-500/15 text-emerald-700'
 };
 export const SourceBadge: React.FC<{ id: string; text: string }> = ({ id, text }) => <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${SRC_CLS[id] || 'bg-slate-800 text-slate-400'}`}>{text}</span>;
 
@@ -90,23 +90,64 @@ const Settings: React.FC<{ src: AdminMarketSource; reload: () => void; onFeedbac
   );
 };
 
+type Cat = { name: string; products: number; markup: number | null };
+/** Categories first; products are only loaded for the one the admin opens. */
 const Provider: React.FC<{ src: AdminMarketSource; onFeedback: Feedback }> = ({ src, onFeedback }) => {
+  const [cats, setCats] = useState<Cat[] | null>(null);
+  const [open, setOpen] = useState('');
+  const [add, setAdd] = useState('');
+  const load = useCallback(async () => {
+    try { setCats((await api.admin.getMarketCategories(src.id)).categories); }
+    catch (e: any) { onFeedback({ type: 'error', message: e.message || 'Could not load categories.' }); setCats([]); }
+  }, [src.id, onFeedback]);
+  useEffect(() => { load(); }, [load]);
+  const cur = cats?.find(c => c.name === open);
+  const saveMarkup = async (amount: number | null) => {
+    try { await api.admin.setMarketCategoryMarkup(src.id, open, amount); setAdd(''); await load(); onFeedback({ type: 'success', message: amount === null ? 'Category markup reset.' : `${open}: cost + ₦${amount}.` }); }
+    catch (e: any) { onFeedback({ type: 'error', message: e.message }); }
+  };
+  if (cats === null) return <div className="skeleton h-40 rounded-2xl" />;
+  if (!open) return (
+    <div className="space-y-3">
+      <button onClick={async () => { try { await api.admin.getMarketProviderProducts(src.id, true, '-'); onFeedback({ type: 'success', message: 'Refreshing from the provider. This can take a few minutes; press again to see new items.' }); load(); } catch (e: any) { onFeedback({ type: 'error', message: e.message }); } }} className={ghost}><RefreshCw className="w-3.5 h-3.5" /> Refresh from provider</button>
+      {cats.length === 0 && <div className={card + ' text-xs text-slate-400'}>No items yet. Save your API key in Settings, then use Test connection.</div>}
+      <div className="grid sm:grid-cols-2 gap-2">
+        {cats.map(c => <button key={c.name} onClick={() => { setOpen(c.name); setAdd(''); }} className={card + ' text-left'}><div className="text-xs font-bold text-slate-50">{c.name}</div><div className="text-[11px] text-slate-500">{c.products} items{c.markup !== null ? ` • +₦${c.markup}` : ''}</div></button>)}
+      </div>
+    </div>
+  );
+  return (
+    <div className="space-y-3">
+      <button onClick={() => setOpen('')} className={ghost}>← All categories</button>
+      <div className={card + ' space-y-2'}>
+        <div className="text-xs font-bold text-slate-50">{open}: {cur?.markup != null ? `cost + ₦${cur.markup}` : 'using the normal profit'}</div>
+        <div className="flex flex-wrap gap-2">
+          <input className={input + ' !w-32'} inputMode="decimal" placeholder="+ ₦500" value={add} onChange={e => setAdd(e.target.value)} />
+          <button onClick={() => saveMarkup(Number(add))} disabled={!add.trim()} className={primary}>Save markup</button>
+          <button onClick={() => saveMarkup(null)} disabled={cur?.markup == null} className={ghost}><Undo2 className="w-3 h-3" /> Reset</button>
+        </div>
+        <p className="text-[11px] text-slate-500">Items you priced by hand keep their own price.</p>
+      </div>
+      <Items key={open + String(cur?.markup)} src={src} category={open} onFeedback={onFeedback} />
+    </div>
+  );
+};
+
+const Items: React.FC<{ src: AdminMarketSource; category: string; onFeedback: Feedback }> = ({ src, category, onFeedback }) => {
   const [rows, setRows] = useState<AdminMarketProviderItem[] | null>(null);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState('');
   const [edit, setEdit] = useState<{ id: string; v: string } | null>(null);
-  const [cat, setCat] = useState('');
-  const [limit, setLimit] = useState(200);
+  const [limit, setLimit] = useState(50);
   const load = useCallback(async (refresh = false) => {
     setBusy('load');
-    try { setRows((await api.admin.getMarketProviderProducts(src.id, refresh)).products); }
+    try { setRows((await api.admin.getMarketProviderProducts(src.id, refresh, category)).products); }
     catch (e: any) { onFeedback({ type: 'error', message: e.message || 'Could not load items.' }); setRows([]); } finally { setBusy(''); }
-  }, [src.id, onFeedback]);
+  }, [src.id, category, onFeedback]);
   useEffect(() => { load(); }, [load]);
-  const cats = useMemo(() => { const m = new Map<string, number>(); for (const r of rows || []) m.set(r.category, (m.get(r.category) || 0) + 1); return [...m].sort((a, b) => a[0].localeCompare(b[0])); }, [rows]);
-  const filtered = useMemo(() => (rows || []).filter(r => (!cat || r.category === cat) && (!q.trim() || (r.name + ' ' + r.category).toLowerCase().includes(q.trim().toLowerCase()))), [rows, q, cat]);
+  const filtered = useMemo(() => (rows || []).filter(r => (!q.trim() || (r.name + ' ' + r.category).toLowerCase().includes(q.trim().toLowerCase()))), [rows, q]);
   const list = filtered.slice(0, limit);
-  useEffect(() => { setLimit(200); }, [q, cat, src.id]);
+  useEffect(() => { setLimit(50); }, [q, src.id]);
   const bulkHide = async (hidden: boolean) => {
     try { await api.admin.setMarketHidden(src.id, filtered.map(r => r.id), hidden); onFeedback({ type: 'success', message: `${filtered.length} items ${hidden ? 'hidden' : 'shown'}.` }); load(); }
     catch (e: any) { onFeedback({ type: 'error', message: e.message }); }
@@ -134,12 +175,11 @@ const Provider: React.FC<{ src: AdminMarketSource; onFeedback: Feedback }> = ({ 
     <div className="space-y-3">
       <div className="flex flex-col sm:flex-row gap-2">
         <div className="relative flex-1"><Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" /><input className={input + ' pl-10'} placeholder="Search items" value={q} onChange={e => setQ(e.target.value)} /></div>
-        <div className="w-full sm:w-60"><Select value={cat} onChange={setCat} title="Category" options={[{ value: '', label: `All categories (${rows?.length ?? 0})` }, ...cats.map(([c, n]) => ({ value: c, label: `${c} (${n})` }))]} className="!bg-slate-950" /></div>
         <button onClick={() => load(true)} disabled={!!busy} className={ghost}><RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} /> Refresh from provider</button>
       </div>
       {rows && filtered.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-          <span>{filtered.length} items{cat ? ` in ${cat}` : ''}. Apply to all of them:</span>
+          <span>{filtered.length} items in {category}. Apply to all of them:</span>
           <button onClick={bulkPrice} className={ghost}>Set price</button>
           <button onClick={bulkReset} className={ghost}><Undo2 className="w-3 h-3" /> Automatic price</button>
           <button onClick={() => bulkHide(true)} className={ghost}><EyeOff className="w-3 h-3" /> Hide</button>
@@ -162,7 +202,7 @@ const Provider: React.FC<{ src: AdminMarketSource; onFeedback: Feedback }> = ({ 
           ))}
         </div>
       )}
-      {filtered.length > limit && <button onClick={() => setLimit(l => l + 200)} className={ghost + ' w-full justify-center'}>Show more ({filtered.length - limit} left)</button>}
+      {filtered.length > limit && <button onClick={() => setLimit(l => l + 50)} className={ghost + ' w-full justify-center'}>Show more ({filtered.length - limit} left)</button>}
     </div>
   );
 };

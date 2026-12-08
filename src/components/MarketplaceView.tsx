@@ -22,7 +22,10 @@ const mergeSources = (sources: HomeSource[]): MergedCategory[] => {
       for (const p of c.products) group.products.push({ ...p, sourceId: src.id });
     }
   }
-  return [...byCat.values()].sort((a, b) => a.category.localeCompare(b.category));
+  // Popular platforms first, then A-Z.
+  const pins = [/facebook|\bfb\b/i, /tik[\s-]?tok/i, /instagram/i, /twitter|^x$/i];
+  const rank = (n: string) => { const i = pins.findIndex(r => r.test(n)); return i < 0 ? pins.length : i; };
+  return [...byCat.values()].sort((a, b) => rank(a.category) - rank(b.category) || a.category.localeCompare(b.category));
 };
 
 const money = (n: number) => `₦${n.toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;

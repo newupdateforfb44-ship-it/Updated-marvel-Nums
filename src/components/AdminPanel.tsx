@@ -55,6 +55,7 @@ import { useModalBehavior } from './ui/PageKit';
 import { confirmDialog, promptDialog } from './ui/Dialogs';
 import { Select } from './ui/Select';
 import { AdminMarket } from './AdminMarket';
+import { AdminRate } from './AdminRate';
 import { AdminLogos } from './AdminLogos';
 import { AdminDatabase } from './AdminDatabase';
 import { AdminSms } from './AdminSms';
@@ -89,7 +90,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
 
   // Active Admin Tab
   const [adminTab, setAdminTab] = useState<
-    'dashboard' | 'reports' | 'lookup' | 'bot' | 'pictures' | 'tools' | 'boost' | 'market' | 'logos' | 'funding' | 'customers' | 'orders' | 'methods' | 'servers' | 'diagnostics' | 'telegram' | 'support' | 'gateways' | 'activity' | 'security' | 'database' | 'sms' | 'vtu' | 'tick' | 'websites' | 'tutorials' | 'popup' | 'prices' | 'pricing' | 'features' | 'livechat'
+    'dashboard' | 'reports' | 'lookup' | 'bot' | 'pictures' | 'tools' | 'boost' | 'market' | 'logos' | 'funding' | 'customers' | 'orders' | 'methods' | 'servers' | 'diagnostics' | 'telegram' | 'support' | 'gateways' | 'activity' | 'security' | 'database' | 'sms' | 'vtu' | 'tick' | 'websites' | 'tutorials' | 'popup' | 'prices' | 'pricing' | 'rate' | 'features' | 'livechat'
   >('dashboard');
 
   // State
@@ -499,6 +500,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
       { id: 'pictures', label: 'Working Pictures', icon: ImageIcon, badge: null },
       { id: 'tools', label: 'Tools', icon: Wrench, badge: null },
       { id: 'servers', label: 'Number Servers', icon: Power, badge: null },
+      { id: 'rate', label: 'Dollar Rate', icon: Tags, badge: null },
       { id: 'pricing', label: 'Pricing Rules', icon: Tags, badge: null },
       { id: 'features', label: 'Features On/Off', icon: Power, badge: null },
       { id: 'prices', label: 'Price Manager', icon: Tags, badge: null },
@@ -1330,6 +1332,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onExitAdmin }) => {
           {adminTab === 'popup' && <AdminPopup />}
           {adminTab === 'prices' && <AdminPrices />}
           {adminTab === 'pricing' && <AdminPricing />}
+          {adminTab === 'rate' && <AdminRate />}
           {adminTab === 'features' && <AdminFeatures />}
           {adminTab === 'livechat' && <AdminLiveChat onUnread={setChatUnread} />}
           {adminTab === 'sms' && <AdminSms onFeedback={setFeedback} />}
