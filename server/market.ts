@@ -79,12 +79,12 @@ async function http(id: string, method: 'GET' | 'POST', path: string, opts: { qu
     if (data === null) throw new MarketError('The provider sent an answer we could not read.', 502, true);
     return data;
   }
-  const code = data && typeof data.error === 'string' ? data.error : '';
+  const code = data && typeof data.error_code === 'string' ? data.error_code : data && typeof data.error === 'string' ? data.error : '';
   const detail = data && (typeof data.detail === 'string' ? data.detail : typeof data.message === 'string' ? data.message : '') || code || `HTTP ${status}`;
   if (status === 429 && method === 'GET' && meta(id)!.style === 'accszone' && (opts as any).wait) {
     // AccsZone says how long to wait (Retry-After). Waiting exactly that long is never penalised.
-    setSync(id, { note: `AccsZone asked us to wait ${Math.min(180, Math.max(5, retryAfter || 30))}s (rate limit)` });
-    await new Promise(r => setTimeout(r, Math.min(180, Math.max(5, retryAfter || 30)) * 1000 + 500));
+    setSync(id, { note: `AccsZone rate limit: waiting ${Math.min(330, Math.max(5, retryAfter || 30))}s. This limit is shared with every other site using the same AccsZone account.` });
+    await new Promise(r => setTimeout(r, Math.min(330, Math.max(5, retryAfter || 30)) * 1000 + 1000));
     return http(id, method, path, { ...opts, wait: (opts as any).wait - 1 } as any);
   }
   // A 4xx means the provider refused. A 5xx may or may not have gone through.
@@ -156,7 +156,7 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
         for (let page = 1; page <= maxPages; page++) {
           if (Date.now() - started > 25 * 60_000) return;
           setSync(id, { note: `Loading products${query.category_id ? ' of category ' + query.category_id : query.search ? ' for "' + query.search + '"' : ''}, page ${page}` });
-          const d = await http(id, 'GET', '/listings', { query: { ...query, per_page: '100', page: String(page) }, wait: 5 });
+          const d = await http(id, 'GET', '/listings', { query: { ...query, per_page: '100', page: String(page) }, wait: 6 });
           const rows = arrayIn(d);
           if (page === 1 && baseTotal !== null && num(d?.meta?.total) === baseTotal) return; // the provider ignored the filter: skip it
           for (const r of rows) {
@@ -168,20 +168,20 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
           }
           savePartial();
           if (!rows.length || !(Number(d?.meta?.current_page) < Number(d?.meta?.last_page))) return;
-          await sleep(4100);
+          await sleep(4600);
         }
       };
       const attempt = async (query: Record<string, string>, maxPages: number) => {
         try { await pull(query, maxPages); } catch (e: any) { if (e?.status === 401) throw e; lastError = e; setSync(id, { error: String(e?.message || e).slice(0, 200) }); }
-        savePartial(); await sleep(4100);
+        savePartial(); await sleep(4600);
       };
       // 1) the provider's main categories (paged, 100 at a time), keeping only the ones named like a wanted platform
       const catIds: string[] = [];
       try {
         for (let pg = 1; pg <= 20; pg++) {
           setSync(id, { note: `Reading categories, page ${pg}` });
-          await sleep(4100); // AccsZone allows about 15 requests a minute
-          const d = await http(id, 'GET', '/categories', { query: { per_page: '100', page: String(pg) }, wait: 4 });
+          if (pg > 1) await sleep(4600); // AccsZone allows about 15 catalogue requests a minute
+          const d = await http(id, 'GET', '/categories', { query: { per_page: '100', page: String(pg) }, wait: 6 });
           const rows = arrayIn(d);
           for (const c of rows) if (c?.id !== undefined && groupOf('', String(c.title || c.name || ''))) catIds.push(String(c.id));
           if (!rows.length || !(Number(d?.meta?.current_page) < Number(d?.meta?.last_page))) break;
