@@ -9,6 +9,8 @@ import crypto from 'crypto';
 import { numberProvider } from './server/numbers.js';
 import { grizzlyService } from './server/grizzly.js';
 import { startOtpPoller } from './server/otpPoller.js';
+import { NUMBER_LIFETIME_MS, CANCEL_LOCK_MS, cancelOpensAt, waitText } from './server/numberTimers.js';
+import { refundNumberOrder } from './server/orderRefund.js';
 import { sendTelegramFundingAlert, testTelegramConnection } from './server/telegramService.js';
 import {
   signToken, verifyToken, hashPassword, verifyPassword, safeEqual,
@@ -573,7 +575,7 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
       createdAt: Date.now()
     });
 
-    // 7. Create persistent order with 15-minute countdown (900 seconds)
+    // 7. Create persistent order: 20-minute life, Cancel & Refund unlocks after CANCEL_LOCK_MS
     const orderId = 'ord_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
     const now = Date.now();
     const newOrder: Order = {
@@ -595,7 +597,8 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
       status: 'WAITING_SMS',
       otpCode: null,
       createdAt: now,
-      expiresAt: now + 15 * 60 * 1000, // Exactly 15 minutes
+      expiresAt: now + NUMBER_LIFETIME_MS, // 20 minutes; refunded automatically if no code by then
+      cancelAvailableAt: now + CANCEL_LOCK_MS,
       receivedAt: null,
       cancelledAt: null,
       refunded: false,
@@ -665,65 +668,39 @@ app.post('/api/orders/:id/cancel', requireAuth, async (req, res) => {
       });
     }
 
-    // MANDATE: "also if not cancelled within 15 minutes countdown the customer will not be refunded"
-    if (Date.now() >= order.expiresAt) {
+    // Cancel & Refund is locked for the first few minutes (the provider refuses early cancels).
+    const opensAt = cancelOpensAt(order);
+    if (Date.now() < opensAt) {
       return res.status(400).json({
-        error: 'The 15-minute cancellation window has expired. Orders not cancelled within 15 minutes cannot be cancelled or refunded.'
+        error: `Cancel & Refund unlocks in ${waitText(opensAt - Date.now())}. Please wait for the timer.`,
+        cancelAvailableAt: opensAt
       });
     }
 
-    // Cancel on Grizzly SMS to release the line before refunding the customer
+    // After 20 minutes the number is refunded automatically, so nothing to do here.
+    if (Date.now() >= order.expiresAt) {
+      return res.status(400).json({ error: 'This number has expired. If no code arrived, your refund is being returned to your wallet automatically.' });
+    }
+
+    // Release the line at the provider before refunding the customer
     const cancelRes = await numberProvider.cancelOrder(order.serverId, order.providerOrderId);
-    // Refund only when the provider confirms the number is released (Grizzly allows cancelling 2 minutes after buying).
     if (!cancelRes.success) {
       return res.status(400).json({ error: cancelRes.message || 'This number cannot be cancelled right now. Please try again in a moment.' });
     }
 
-    // Process idempotent refund
-    if (!order.refunded) {
-      const currentUser = db.getUserById(user.id)!;
-      const newBalance = currentUser.balance + order.customerPrice;
-      db.updateUser(user.id, { balance: newBalance });
-
-      const txId = 'tx_ref_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
-      db.addTransaction({
-        id: txId,
-        userId: user.id,
-        type: 'REFUND',
-        amount: order.customerPrice,
-        balanceAfter: newBalance,
-        description: `Refund for cancelled number: ${order.serviceName} (${order.phoneNumber})`,
-        referenceId: order.id,
-        createdAt: Date.now()
-      });
-
-      const updated = db.updateOrder(order.id, {
-        status: 'CANCELLED',
-        cancelledAt: Date.now(),
-        refunded: true,
-        refundAmount: order.customerPrice,
-        refundTxId: txId
-      });
-
-      db.addNotification({
-        id: 'notif_' + Date.now(),
-        userId: user.id,
-        title: 'Number Cancelled & Refunded',
-        message: `Line for ${order.serviceName} (${order.phoneNumber}) was cancelled. ₦${order.customerPrice.toLocaleString()} has been returned to your wallet.`,
-        type: 'REFUND_COMPLETED',
-        read: false,
-        createdAt: Date.now()
-      });
-
+    // Exactly-once refund (re-checks the order after the provider call)
+    const done = refundNumberOrder(order.id, 'CANCELLED', 'Refund for cancelled number');
+    if (done) {
       return res.json({
         success: true,
         message: 'Order cancelled successfully and funds refunded to your wallet.',
-        order: updated,
-        newBalance
+        order: done.order,
+        newBalance: done.newBalance
       });
     }
 
-    return res.json({ success: true, order, newBalance: user.balance });
+    const latest = db.getOrderById(order.id) || order;
+    return res.json({ success: true, order: latest, newBalance: db.getUserById(user.id)?.balance ?? user.balance });
   } catch (err: any) {
     return res.status(500).json({ error: err.message || 'Failed to cancel order' });
   }
