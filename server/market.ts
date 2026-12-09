@@ -56,7 +56,12 @@ function baseUrl(id: string): string {
 }
 
 /** AccsZone told us to stop until this time. Nothing (sync, test, poller) may call the catalogue before it: every call made while blocked extends the block. */
-const blockedUntil = new Map<string, number>();
+const blockedMem = new Map<string, number>();
+const blockedUntil = {
+  get: (id: string) => Math.max(blockedMem.get(id) || 0, db.getMarketCatalog(id + '-block')?.at || 0),
+  set: (id: string, until: number) => { if (until > blockedUntil.get(id) - 1000) { blockedMem.set(id, until); try { db.saveMarketCatalog({ id: id + '-block', at: until, items: [] }); } catch { /* best effort */ } } },
+  delete: (id: string) => { blockedMem.delete(id); try { if (db.getMarketCatalog(id + '-block')) db.saveMarketCatalog({ id: id + '-block', at: 0, items: [] }); } catch { /* best effort */ } }
+};
 const isCatalogue = (id: string, path: string) => meta(id)?.style === 'accszone' && !path.startsWith('/user') && !path.startsWith('/purchase');
 
 async function http(id: string, method: 'GET' | 'POST', path: string, opts: { query?: Record<string, string>; body?: unknown; wait?: number } = {}): Promise<any> {
@@ -78,6 +83,8 @@ async function http(id: string, method: 'GET' | 'POST', path: string, opts: { qu
       signal: ctrl.signal
     });
     status = r.status; text = await r.text(); retryAfter = Number(r.headers.get('retry-after')) || 0;
+    const rem = r.headers.get('x-ratelimit-remaining');
+    if (status !== 429 && rem !== null && isCatalogue(id, path) && Number(rem) <= 1) blockedUntil.set(id, Date.now() + 62_000);
   } catch (e: any) {
     throw new MarketError(e?.name === 'AbortError' ? 'The provider took too long to answer.' : 'Could not reach the provider.', 502, true);
   } finally { clearTimeout(timer); }
@@ -167,6 +174,7 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
           if (Date.now() - started > 25 * 60_000) return;
           setSync(id, { note: `Loading products${query.category_id ? ' of category ' + query.category_id : query.search ? ' for "' + query.search + '"' : ''}, page ${page}` });
           const d = await http(id, 'GET', '/listings', { query: { ...query, per_page: '100', page: String(page) }, wait: 6 });
+          setSync(id, { error: '' });
           const rows = arrayIn(d);
           if (page === 1 && baseTotal !== null && num(d?.meta?.total) === baseTotal) return; // the provider ignored the filter: skip it
           for (const r of rows) {
@@ -242,7 +250,7 @@ const REFRESH_MS = 60_000;
 const inflight = new Map<string, Promise<MarketItem[]>>();
 function refreshInBackground(id: string): Promise<MarketItem[]> {
   const cur = inflight.get(id); if (cur) return cur;
-  setSync(id, { running: true, at: Date.now() });
+  setSync(id, { running: true, error: '', at: Date.now() });
   const p = fetchCatalog(id, true).then(list => {
     setSync(id, { running: false, found: list.length });
     const prev = db.getMarketCatalog(id);
@@ -256,6 +264,7 @@ function refreshInBackground(id: string): Promise<MarketItem[]> {
 /** Dollar-priced sources are saved in USD and converted on every read, so a new rate applies at once. */
 const inNaira = (id: string, list: MarketItem[]) => meta(id)?.style === 'accszone' ? list.map(i => ({ ...i, price: round2(i.price * usdRate()) })) : list;
 export async function getSavedCatalog(id: string): Promise<MarketItem[]> {
+  if (id.endsWith('-block')) return [];
   const mem = cache.get(id);
   const snap = db.getMarketCatalog(id);
   const best = mem && (!snap || mem.at >= snap.at) ? { at: mem.at, items: mem.list } : snap ? { at: snap.at, items: snap.items as MarketItem[] } : null;
