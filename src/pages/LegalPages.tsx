@@ -35,7 +35,7 @@ export const TermsPage: React.FC = () => {
   return (
     <LegalShell title="Terms of Service" intro={`The rules for using ${b}. Please read them before you create an account or buy a number.`}>
       <Sec n={1} title="About the service">
-        <p>{b} sells temporary virtual phone numbers so you can receive verification codes (OTPs) by SMS. A number is rented for a short time, usually 15 minutes, and is not a permanent phone line. You cannot make calls with it.</p>
+        <p>{b} sells temporary virtual phone numbers so you can receive verification codes (OTPs) by SMS. A number is rented for a short time, usually 20 minutes, and is not a permanent phone line. You cannot make calls with it.</p>
       </Sec>
       <Sec n={2} title="Your account">
         <Ul items={[

@@ -189,7 +189,7 @@ export const HowItWorksPage: React.FC = () => {
 
 // ---------------------------------------------------------------- FAQ
 const FAQS = [
-  { q: 'How long does a code take to arrive?', a: 'Most codes arrive within seconds, but it depends on the service sending it. Your number stays active for 15 minutes.' },
+  { q: 'How long does a code take to arrive?', a: 'Most codes arrive within seconds, but it depends on the service sending it. Your number stays active for 20 minutes.' },
   { q: 'What if I never receive a code?', a: 'If the order expires with no code, or you cancel before one arrives, the full price is refunded to your wallet automatically.' },
   { q: 'How do I fund my wallet?', a: 'Open Wallet, choose a payment method, transfer the amount and upload your receipt. Once the payment is confirmed your balance is updated and you get an email.' },
   { q: 'Can I sign in with Google?', a: 'Yes. Use the Continue with Google button on the sign-in page. If you already have an account with the same email, it will be linked.' },
