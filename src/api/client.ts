@@ -201,6 +201,12 @@ export const api = {
     return request<{ services: ServiceItem[] }>(`/services/list?server=${server}&country=${encodeURIComponent(countryId)}`);
   },
 
+  async getPools(server: 'grizzly', countryId: string, service: string) {
+    return request<{ pools: { poolCost: number; count: number; providerPrice: number; customerPrice: number }[] }>(
+      `/services/pools?server=${server}&country=${encodeURIComponent(countryId)}&service=${encodeURIComponent(service)}`
+    );
+  },
+
   async getPrice(server: 'grizzly', countryId: string, service: string) {
     return request<{ providerPrice: number; customerPrice: number; available: boolean }>(
       `/services/price?server=${server}&country=${encodeURIComponent(countryId)}&service=${encodeURIComponent(service)}`
@@ -215,6 +221,7 @@ export const api = {
     serviceCode: string;
     serviceName: string;
     expectedPrice?: number;
+    poolCost?: number;
   }) {
     return request<{ success: boolean; order: Order; newBalance: number }>('/orders/buy', {
       method: 'POST',
