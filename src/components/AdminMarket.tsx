@@ -96,8 +96,9 @@ const Provider: React.FC<{ src: AdminMarketSource; onFeedback: Feedback }> = ({ 
   const [cats, setCats] = useState<Cat[] | null>(null);
   const [open, setOpen] = useState('');
   const [add, setAdd] = useState('');
+  const [sync, setSync] = useState<{ running: boolean; found: number; note: string; error: string } | null>(null);
   const load = useCallback(async () => {
-    try { setCats((await api.admin.getMarketCategories(src.id)).categories); }
+    try { const r = await api.admin.getMarketCategories(src.id); setCats(r.categories); setSync(r.sync || null); }
     catch (e: any) { onFeedback({ type: 'error', message: e.message || 'Could not load categories.' }); setCats([]); }
   }, [src.id, onFeedback]);
   useEffect(() => { load(); }, [load]);
@@ -112,7 +113,8 @@ const Provider: React.FC<{ src: AdminMarketSource; onFeedback: Feedback }> = ({ 
   if (!open) return (
     <div className="space-y-3">
       <button onClick={async () => { try { await api.admin.getMarketProviderProducts(src.id, true, '-'); onFeedback({ type: 'success', message: 'Refreshing from the provider. Products start showing within a minute; press again to see more.' }); load(); } catch (e: any) { onFeedback({ type: 'error', message: e.message }); } }} className={ghost}><RefreshCw className="w-3.5 h-3.5" /> Refresh from provider</button>
-      {cats.length === 0 && <div className={card + ' text-xs text-slate-400'}>No items yet. Save your API key in Settings, then use Test connection.</div>}
+      {sync && (sync.running || sync.error || cats.length === 0) && <div className={card + ' text-xs text-slate-400 space-y-1'}><div>{sync.running ? `Downloading from the provider… ${sync.found} products found so far.` : `Last download found ${sync.found} products.`}</div>{sync.note && sync.running && <div>{sync.note}</div>}{sync.error && <div className="text-rose-600">Problem: {sync.error}</div>}</div>}
+      {cats.length === 0 && <div className={card + ' text-xs text-slate-400'}>No items yet. Categories appear here by themselves as products arrive. If nothing comes, save your API key in Settings, then use Test connection.</div>}
       <div className="grid sm:grid-cols-2 gap-2">
         {cats.map(c => <button key={c.name} onClick={() => { setOpen(c.name); setAdd(''); }} className={card + ' text-left'}><div className="text-xs font-bold text-slate-50">{c.name}</div><div className="text-[11px] text-slate-500">{c.products} items{c.markup !== null ? ` • +₦${c.markup}` : ''}</div></button>)}
       </div>
