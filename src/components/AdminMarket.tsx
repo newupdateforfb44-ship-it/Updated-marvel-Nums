@@ -101,6 +101,8 @@ const Provider: React.FC<{ src: AdminMarketSource; onFeedback: Feedback }> = ({ 
     catch (e: any) { onFeedback({ type: 'error', message: e.message || 'Could not load categories.' }); setCats([]); }
   }, [src.id, onFeedback]);
   useEffect(() => { load(); }, [load]);
+  // Marketplace 4 downloads in the background: keep the counts fresh while this page is open.
+  useEffect(() => { if (src.id !== 'mk4') return; const t = setInterval(() => { if (!open) load(); }, 10000); return () => clearInterval(t); }, [src.id, load, open]);
   const cur = cats?.find(c => c.name === open);
   const saveMarkup = async (amount: number | null) => {
     try { await api.admin.setMarketCategoryMarkup(src.id, open, amount); setAdd(''); await load(); onFeedback({ type: 'success', message: amount === null ? 'Category markup reset.' : `${open}: cost + ₦${amount}.` }); }
