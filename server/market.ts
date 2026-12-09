@@ -45,7 +45,7 @@ const isManual = (id: string) => meta(id)?.style === 'manual';
 const isConfigured = (id: string) => isManual(id) || (() => { const c = sourceConfig(id); return !!(c.apiKey && c.apiUrl); })();
 
 export class MarketError extends Error {
-  constructor(message: string, public status = 400, /** true when we cannot tell whether the provider accepted the request */ public ambiguous = false, public code = '') { super(message); }
+  constructor(message: string, public status = 400, /** true when we cannot tell whether the provider accepted the request */ public ambiguous = false, public code = '', public retryAfter = 0) { super(message); }
 }
 
 // ------------------------------------------------------------------ provider HTTP
@@ -61,7 +61,7 @@ async function http(id: string, method: 'GET' | 'POST', path: string, opts: { qu
   const qs = opts.query ? '?' + new URLSearchParams(opts.query).toString() : '';
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 25_000);
-  let status = 0; let text = '';
+  let status = 0; let text = ''; let retryAfter = 0;
   try {
     const r = await fetch(baseUrl(id) + path + qs, {
       method,
@@ -69,7 +69,7 @@ async function http(id: string, method: 'GET' | 'POST', path: string, opts: { qu
       body: opts.body ? JSON.stringify(opts.body) : undefined,
       signal: ctrl.signal
     });
-    status = r.status; text = await r.text();
+    status = r.status; text = await r.text(); retryAfter = Number(r.headers.get('retry-after')) || 0;
   } catch (e: any) {
     throw new MarketError(e?.name === 'AbortError' ? 'The provider took too long to answer.' : 'Could not reach the provider.', 502, true);
   } finally { clearTimeout(timer); }
@@ -82,11 +82,12 @@ async function http(id: string, method: 'GET' | 'POST', path: string, opts: { qu
   const code = data && typeof data.error === 'string' ? data.error : '';
   const detail = data && (typeof data.detail === 'string' ? data.detail : typeof data.message === 'string' ? data.message : '') || code || `HTTP ${status}`;
   if (status === 429 && method === 'GET' && meta(id)!.style === 'accszone' && (opts as any).wait) {
-    await new Promise(r => setTimeout(r, 61_000));
+    // AccsZone says how long to wait (Retry-After). Waiting exactly that long is never penalised.
+    await new Promise(r => setTimeout(r, Math.min(180, Math.max(5, retryAfter || 30)) * 1000 + 500));
     return http(id, method, path, { ...opts, wait: (opts as any).wait - 1 } as any);
   }
   // A 4xx means the provider refused. A 5xx may or may not have gone through.
-  throw new MarketError(detail, status, status >= 500, code);
+  throw new MarketError(detail, status, status >= 500, code, retryAfter);
 }
 
 // ------------------------------------------------------------------ catalog
@@ -147,7 +148,6 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
       let lastError: any = null;
       const savePartial = () => { if (wanted.size) db.saveMarketCatalog({ id, at: Date.now() - 25 * 60_000, items: [...wanted.values()] }); };
       let baseTotal: number | null = null;
-      try { baseTotal = num((await http(id, 'GET', '/listings', { query: { per_page: '1' }, wait: 5 }))?.meta?.total); } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; }
       const pull = async (query: Record<string, string>, maxPages: number) => {
         for (let page = 1; page <= maxPages; page++) {
           if (Date.now() - started > 25 * 60_000) return;
@@ -162,31 +162,32 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
             wanted.set(String(r.id), { id: String(r.id), name: String(r.title || 'Account').slice(0, 200), category: group, price, stock, inStock: stock > 0 }); // price is in USD
           }
           if (!rows.length || !(Number(d?.meta?.current_page) < Number(d?.meta?.last_page))) return;
-          await sleep(1200);
+          await sleep(4100);
         }
       };
       const attempt = async (query: Record<string, string>, maxPages: number) => {
         try { await pull(query, maxPages); } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; lastError = e; }
-        savePartial(); await sleep(800);
+        savePartial(); await sleep(4100);
       };
-      // 1) the provider's own categories that match the wanted platforms
+      // 1) the provider's main categories (paged, 100 at a time), keeping only the ones named like a wanted platform
       const catIds: string[] = [];
       try {
-        for (const c of arrayIn(await http(id, 'GET', '/categories'))) {
-          if (c?.id === undefined) continue;
-          if (groupOf('', String(c.title || c.name || ''))) catIds.push(String(c.id));
-          try {
-            const sd = await http(id, 'GET', `/categories/${c.id}/subcategories`);
-            const subs = Array.isArray(sd?.data?.subcategories) ? sd.data.subcategories : arrayIn(sd);
-            for (const sc of subs) if (sc?.id !== undefined && groupOf('', String(sc.title || sc.name || ''))) catIds.push(String(sc.id));
-          } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; }
-          await sleep(800);
+        for (let pg = 1; pg <= 20; pg++) {
+          await sleep(4100); // AccsZone allows about 15 requests a minute
+          const d = await http(id, 'GET', '/categories', { query: { per_page: '100', page: String(pg) }, wait: 4 });
+          const rows = arrayIn(d);
+          for (const c of rows) if (c?.id !== undefined && groupOf('', String(c.title || c.name || ''))) catIds.push(String(c.id));
+          if (!rows.length || !(Number(d?.meta?.current_page) < Number(d?.meta?.last_page))) break;
         }
-      } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; }
-      for (const cid of [...new Set(catIds)]) await attempt({ category_id: cid }, 15);
-      // 2) a search for each wanted platform, most popular first
-      const WORDS = ['facebook', 'tiktok', 'instagram', 'twitter', 'gmail', 'google voice', 'whatsapp', 'telegram', 'threads', 'hotmail', 'outlook', 'yahoo', 'pinterest', 'esim', 'grindr', 'snapchat', 'discord', 'twitch', 'reddit'];
-      for (const w of WORDS) await attempt({ search: w }, 10);
+      } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; lastError = e; }
+      for (const cid of [...new Set(catIds)]) await attempt({ category_id: cid }, 30);
+      // 2) no category matched by name: search for each wanted platform instead
+      if (!wanted.size) {
+        const WORDS = ['facebook', 'tiktok', 'instagram', 'twitter', 'gmail', 'google voice', 'whatsapp', 'telegram', 'threads', 'hotmail', 'outlook', 'yahoo', 'pinterest', 'esim', 'grindr', 'snapchat', 'discord', 'twitch', 'reddit'];
+        for (const w of WORDS) await attempt({ search: w }, 10);
+      }
+      // 3) last resort, like the other site: walk the whole list (the name filter still applies)
+      if (!wanted.size) await attempt({}, 100);
       if (!wanted.size && lastError) throw lastError;
       items.push(...wanted.values());
     } else {
