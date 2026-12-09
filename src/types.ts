@@ -85,7 +85,9 @@ export interface Order {
   status: 'WAITING_SMS' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED';
   otpCode: string | null;
   createdAt: number;
-  expiresAt: number; // 15 mins (900000ms)
+  expiresAt: number; // 20 minutes after purchase
+  /** Cancel & Refund unlocks at this time (a few minutes after purchase). */
+  cancelAvailableAt?: number;
   receivedAt: number | null;
   cancelledAt: number | null;
   refunded: boolean;
