@@ -19,7 +19,7 @@ import { api } from '../api/client';
 import { resolveCountryFlag } from '../utils/countryData';
 
 /** Used only for older orders saved before cancelAvailableAt existed; the server decides the real time. */
-const CANCEL_LOCK_FALLBACK_MS = 4 * 60 * 1000;
+const CANCEL_LOCK_FALLBACK_MS = 5 * 60 * 1000;
 
 interface ActiveNumbersViewProps {
   orders: Order[];
@@ -48,7 +48,7 @@ export const ActiveNumbersView: React.FC<ActiveNumbersViewProps> = ({
     return () => clearInterval(timer);
   }, []);
 
-  // A number stays here while it waits AND after its code arrives, until its 15 minutes end or the customer taps "Done".
+  // A number stays here while it waits AND after its code arrives, until its 20 minutes end or the customer taps "Done".
   const [dismissed, setDismissed] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('dismissedNumbers') || '[]'); } catch { return []; } });
   const dismiss = (id: string) => {
     const next = [...dismissed, id].slice(-100);
@@ -117,7 +117,7 @@ export const ActiveNumbersView: React.FC<ActiveNumbersViewProps> = ({
 
   return (
     <div className="space-y-5 sm:space-y-6 mx-auto w-full max-w-5xl">
-      <PageHeader live title="Active numbers" subtitle="Live codes appear here. 15 minutes per number, with an automatic refund if no SMS arrives."
+      <PageHeader live title="Active numbers" subtitle="Live codes appear here. 20 minutes per number, with an automatic refund if no SMS arrives."
         actions={<>
           <button onClick={onRefresh} className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-50 text-xs font-bold inline-flex items-center gap-1.5"><RefreshCw className="w-3.5 h-3.5" /> Sync</button>
           <button onClick={onNavigateBuy} className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shadow-md shadow-emerald-500/20">+ Buy another</button>

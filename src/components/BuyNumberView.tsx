@@ -49,6 +49,10 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [selectedService, setSelectedService] = useState<ServiceItem | null>(null);
   const [serviceSearch, setServiceSearch] = useState('');
+  type Pool = { poolCost: number; count: number; providerPrice: number; customerPrice: number };
+  const [pools, setPools] = useState<Pool[]>([]);
+  const [selectedPool, setSelectedPool] = useState<Pool | null>(null);
+  const [loadingPools, setLoadingPools] = useState(false);
 
   const [loadingServers, setLoadingServers] = useState(true);
   const [loadingCountries, setLoadingCountries] = useState(false);
@@ -131,6 +135,21 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
     loadServices();
   }, [selectedServer, selectedCountry]);
 
+  // 4. Load the number pools (price levels) once a service is chosen; the cheapest is preselected
+  useEffect(() => {
+    setPools([]); setSelectedPool(null);
+    if (!selectedServer || !selectedCountry || !selectedService) return;
+    let cancelled = false;
+    setLoadingPools(true);
+    api.getPools(selectedServer, selectedCountry.id, selectedService.code)
+      .then(r => { if (cancelled) return; setPools(r.pools); setSelectedPool(r.pools[0] || null); })
+      .catch(() => { if (!cancelled) setErrorMsg('Could not load the number pools. Please pick the service again.'); })
+      .finally(() => { if (!cancelled) setLoadingPools(false); });
+    return () => { cancelled = true; };
+  }, [selectedServer, selectedCountry, selectedService?.code]);
+
+  const buyPrice = selectedPool ? selectedPool.customerPrice : (selectedService?.customerPrice || 0);
+
   // Filter countries
   const filteredCountries = countries.filter(c =>
     c.name.toLowerCase().includes(countrySearch.toLowerCase()) ||
@@ -165,8 +184,13 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
       return;
     }
 
-    if (walletBalance < selectedService.customerPrice) {
-      askToFund(selectedService.customerPrice);
+    if (!selectedPool) {
+      setErrorMsg('Please choose a number pool.');
+      return;
+    }
+
+    if (walletBalance < buyPrice) {
+      askToFund(buyPrice);
       return;
     }
 
@@ -181,7 +205,8 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
         countryName: selectedCountry.name,
         serviceCode: selectedService.code,
         serviceName: selectedService.name,
-        expectedPrice: selectedService.customerPrice
+        expectedPrice: buyPrice,
+        poolCost: selectedPool.poolCost
       });
 
       if (res.success && res.order) {
@@ -193,12 +218,12 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
       if (/price just changed/i.test(m)) {
         const np = Number((m.match(/₦([\d,]+)/) || [])[1]?.replace(/,/g, ''));
         if (np > 0) {
-          setServices(list => list.map(x => (x.code === selectedService.code ? { ...x, customerPrice: np } : x)));
-          setSelectedService({ ...selectedService, customerPrice: np });
+          setPools(list => list.map(x => (x.poolCost === selectedPool?.poolCost ? { ...x, customerPrice: np } : x)));
+          setSelectedPool(p => (p ? { ...p, customerPrice: np } : p));
         }
         void noticeDialog({ title: 'Price updated', message: m, tone: 'primary' });
       }
-      else if (/insufficient/i.test(m)) askToFund(selectedService.customerPrice);
+      else if (/insufficient/i.test(m)) askToFund(buyPrice);
       else void noticeDialog({ title: 'Could not get a number', message: m || 'We could not get this number right now. You were not charged. Please try another server or country.', tone: 'danger' });
     } finally {
       setPurchasing(false);
@@ -231,7 +256,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
             Get a Number for Verification
           </h1>
           <p className="text-slate-400 text-xs sm:text-sm leading-relaxed">
-            Pick a server, country and service. Your code shows here as soon as it arrives. You have 15 minutes, and you are refunded automatically if nothing comes.
+            Pick a server, country and service. Your code shows here as soon as it arrives. You have 20 minutes, and you are refunded automatically if nothing comes.
           </p>
         </div>
         <div className="absolute top-0 right-0 -mt-10 -mr-10 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -306,7 +331,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
                 <p className="leading-relaxed text-slate-400">
                   • As soon as the verification SMS arrives, your code will show here instantly.
                   <br />
-                  • Cancel & Refund unlocks 4 minutes after purchase (the provider does not allow earlier cancels).
+                  • Cancel & Refund unlocks 5 minutes after purchase (the provider does not allow earlier cancels).
                   <br />
                   • If no code arrives within 20 minutes, your money is returned to your wallet automatically. Once a code arrives, the number cannot be cancelled.
                 </p>
@@ -445,6 +470,32 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
       {/* Step 3: buy */}
       <Step n={3} title="Get your number" state={selectedService && selectedCountry && !countryOpen && !serviceOpen ? 'open' : 'wait'}>
         {selectedService && selectedCountry && (
+          <div className="mb-3 space-y-2">
+            <div className="text-xs font-bold text-slate-300">Choose a number pool</div>
+            {loadingPools ? (
+              <div className="text-xs text-slate-500 flex items-center gap-2 py-3"><RefreshCw className="w-4 h-4 animate-spin text-emerald-700" /><span>Loading pools...</span></div>
+            ) : pools.length === 0 ? (
+              <div className="text-xs text-slate-500 py-3">No pools available right now. Try another country or service.</div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {pools.map((p, i) => {
+                  const on = selectedPool?.poolCost === p.poolCost;
+                  return (
+                    <button key={p.poolCost} onClick={() => setSelectedPool(p)}
+                      className={`flex items-center justify-between p-3 rounded-xl text-left border transition-all ${on ? 'bg-slate-900 border-emerald-500 shadow-md shadow-emerald-500/10' : 'bg-slate-900/40 hover:bg-slate-900/80 border-slate-800/80'}`}>
+                      <div>
+                        <div className="text-xs font-bold text-slate-50">Pool {i + 1}{i === 0 ? ' · Cheapest' : ''}</div>
+                        <div className="text-[10px] text-slate-400 flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" /><span>{p.count.toLocaleString()} in stock</span></div>
+                      </div>
+                      <div className="text-sm font-bold text-emerald-700 font-mono">₦{p.customerPrice.toLocaleString('en-NG')}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+        {selectedService && selectedCountry && (
           <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-slate-900 to-slate-950 border border-slate-800/90 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="space-y-1 text-center sm:text-left">
               <div className="text-xs text-slate-400 flex items-center justify-center sm:justify-start gap-2">
@@ -457,13 +508,13 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
               </div>
               <div className="flex items-baseline justify-center sm:justify-start gap-2">
                 <span className="text-xs text-slate-400">Total Price:</span>
-                <span className="text-2xl font-extrabold text-slate-50 font-mono">₦{selectedService.customerPrice.toLocaleString('en-NG')}</span>
+                <span className="text-2xl font-extrabold text-slate-50 font-mono">₦{buyPrice.toLocaleString('en-NG')}</span>
                 <span className="text-[10px] text-emerald-700 font-medium">(20-min window · auto refund if no code)</span>
               </div>
             </div>
 
             <div className="flex items-center gap-3 w-full sm:w-auto">
-              {user && walletBalance < selectedService.customerPrice ? (
+              {user && walletBalance < buyPrice ? (
                 <button
                   onClick={onOpenFundWallet}
                   className="w-full sm:w-auto px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-50 font-bold text-xs transition-all shadow-lg shadow-amber-500/20"
@@ -474,7 +525,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
                 <button
                   id="confirm-buy-number-btn"
                   onClick={handleBuyNumber}
-                  disabled={purchasing}
+                  disabled={purchasing || !selectedPool}
                   className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-xs transition-all shadow-lg shadow-emerald-500/20 disabled:opacity-50 flex items-center justify-center gap-2"
                 >
                   {purchasing ? (
