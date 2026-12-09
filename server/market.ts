@@ -210,6 +210,20 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
   }
 }
 
+/** One plain request for the category list, so the admin can see exactly what AccsZone answers (or that nothing answers). */
+async function diagnoseCatalogue(id: string): Promise<string> {
+  const cfg = sourceConfig(id); const t0 = Date.now();
+  const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 15_000);
+  try {
+    const r = await fetch(baseUrl(id) + '/categories?per_page=100&page=1', { headers: { 'X-API-Key': cfg.apiKey, Accept: 'application/json' }, signal: ctrl.signal });
+    const text = await r.text(); const ms = Date.now() - t0;
+    let d: any = null; try { d = JSON.parse(text); } catch { /* shown below */ }
+    const rows = arrayIn(d); const matched = rows.filter((c: any) => groupOf('', String(c?.title || ''))).map((c: any) => String(c.title));
+    return `Category test: HTTP ${r.status} in ${ms}ms, requests left ${r.headers.get('x-ratelimit-remaining') ?? '?'}, retry-after ${r.headers.get('retry-after') ?? 'none'}, ${rows.length} categories, ${matched.length} match (${matched.slice(0, 6).join(', ')})${d ? '' : ' | not JSON: ' + text.slice(0, 120)}${d && d.success === false ? ' | message: ' + String(d.message).slice(0, 120) : ''}`;
+  } catch (e: any) { return `Category test failed after ${Date.now() - t0}ms: ${e?.name === 'AbortError' ? 'no answer from AccsZone in 15 seconds' : (e?.cause?.code || e?.message || e)}`; }
+  finally { clearTimeout(timer); }
+}
+
 // ---- saved catalog: customers are served from the database at once; the provider is refreshed in the background
 const REFRESH_MS = 60_000;
 const inflight = new Map<string, Promise<MarketItem[]>>();
@@ -464,9 +478,10 @@ export function registerMarketRoutes(app: Express, deps: Deps) {
     try {
       if (meta(id)!.style === 'accszone') {
         const d = await http(id, 'GET', '/user/balance');
+        const diag = await diagnoseCatalogue(id);
         if (!syncInfo.get(id)?.running) refreshInBackground(id).catch(() => {});
         const n = (await getSavedCatalog(id)).length;
-        return res.json({ ok: true, balance: d?.data?.balance ?? null, currency: 'USD', products: n, sample: (() => { const si = syncInfo.get(id); const st = si ? `${si.running ? 'Download running' : 'Download finished'}, ${si.found} products found${si.note ? `. Now: ${si.note}` : ''}${(si.error || si.lastError) ? `. Last problem: ${si.error || si.lastError}` : ''}.` : 'No download has run yet.'; return `Key works. ${n} saved products. ${st}`; })(), rawBalance: '' });
+        return res.json({ ok: true, balance: d?.data?.balance ?? null, currency: 'USD', products: n, sample: (() => { const si = syncInfo.get(id); const st = si ? `${si.running ? 'Download running' : 'Download finished'}, ${si.found} products found${si.note ? `. Now: ${si.note}` : ''}${(si.error || si.lastError) ? `. Last problem: ${si.error || si.lastError}` : ''}.` : 'No download has run yet.'; return `Key works. ${n} saved products. ${st} ${diag}`; })(), rawBalance: '' });
       }
       const bal = await http(id, 'GET', '/balance');
       const list = await refreshInBackground(id);
