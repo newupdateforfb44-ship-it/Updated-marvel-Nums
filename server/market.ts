@@ -83,6 +83,7 @@ async function http(id: string, method: 'GET' | 'POST', path: string, opts: { qu
   const detail = data && (typeof data.detail === 'string' ? data.detail : typeof data.message === 'string' ? data.message : '') || code || `HTTP ${status}`;
   if (status === 429 && method === 'GET' && meta(id)!.style === 'accszone' && (opts as any).wait) {
     // AccsZone says how long to wait (Retry-After). Waiting exactly that long is never penalised.
+    setSync(id, { note: `AccsZone asked us to wait ${Math.min(180, Math.max(5, retryAfter || 30))}s (rate limit)` });
     await new Promise(r => setTimeout(r, Math.min(180, Math.max(5, retryAfter || 30)) * 1000 + 500));
     return http(id, method, path, { ...opts, wait: (opts as any).wait - 1 } as any);
   }
@@ -118,8 +119,8 @@ function normalize(raw: any, catNames: Map<string, string>): MarketItem | null {
 
 const cache = new Map<string, { at: number; list: MarketItem[] }>();
 /** What the last provider download did, shown by the admin Test button. */
-export const syncInfo = new Map<string, { running: boolean; found: number; error: string; at: number }>();
-const setSync = (id: string, patch: Partial<{ running: boolean; found: number; error: string; at: number }>) => syncInfo.set(id, { running: false, found: 0, error: '', at: Date.now(), ...(syncInfo.get(id) || {}), ...patch });
+export const syncInfo = new Map<string, { running: boolean; found: number; error: string; at: number; note: string }>();
+const setSync = (id: string, patch: Partial<{ running: boolean; found: number; error: string; at: number; note: string }>) => syncInfo.set(id, { running: false, found: 0, error: '', at: Date.now(), note: '', ...(syncInfo.get(id) || {}), ...patch });
 const CACHE_MS = 60_000;
 
 export async function fetchCatalog(id: string, force = false): Promise<MarketItem[]> {
@@ -154,6 +155,7 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
       const pull = async (query: Record<string, string>, maxPages: number) => {
         for (let page = 1; page <= maxPages; page++) {
           if (Date.now() - started > 25 * 60_000) return;
+          setSync(id, { note: `Loading products${query.category_id ? ' of category ' + query.category_id : query.search ? ' for "' + query.search + '"' : ''}, page ${page}` });
           const d = await http(id, 'GET', '/listings', { query: { ...query, per_page: '100', page: String(page) }, wait: 5 });
           const rows = arrayIn(d);
           if (page === 1 && baseTotal !== null && num(d?.meta?.total) === baseTotal) return; // the provider ignored the filter: skip it
@@ -177,6 +179,7 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
       const catIds: string[] = [];
       try {
         for (let pg = 1; pg <= 20; pg++) {
+          setSync(id, { note: `Reading categories, page ${pg}` });
           await sleep(4100); // AccsZone allows about 15 requests a minute
           const d = await http(id, 'GET', '/categories', { query: { per_page: '100', page: String(pg) }, wait: 4 });
           const rows = arrayIn(d);
@@ -184,6 +187,7 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
           if (!rows.length || !(Number(d?.meta?.current_page) < Number(d?.meta?.last_page))) break;
         }
       } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; lastError = e; setSync(id, { error: String(e?.message || e).slice(0, 200) }); }
+      setSync(id, { note: `${new Set(catIds).size} matching categories found` });
       for (const cid of [...new Set(catIds)]) await attempt({ category_id: cid }, 30);
       // 2) no category matched by name: search for each wanted platform instead
       if (!wanted.size) {
@@ -460,9 +464,9 @@ export function registerMarketRoutes(app: Express, deps: Deps) {
     try {
       if (meta(id)!.style === 'accszone') {
         const d = await http(id, 'GET', '/user/balance');
-        refreshInBackground(id).catch(() => {});
+        if (!syncInfo.get(id)?.running) refreshInBackground(id).catch(() => {});
         const n = (await getSavedCatalog(id)).length;
-        return res.json({ ok: true, balance: d?.data?.balance ?? null, currency: 'USD', products: n, sample: (() => { const si = syncInfo.get(id); const st = si ? `${si.running ? 'Download running' : 'Download finished'}, ${si.found} products found${si.error ? `, last problem: ${si.error}` : ''}.` : 'No download has run yet.'; return `Key works. ${n} saved products. ${st}`; })(), rawBalance: '' });
+        return res.json({ ok: true, balance: d?.data?.balance ?? null, currency: 'USD', products: n, sample: (() => { const si = syncInfo.get(id); const st = si ? `${si.running ? 'Download running' : 'Download finished'}, ${si.found} products found${si.note ? `. Now: ${si.note}` : ''}${si.error ? `. Last problem: ${si.error}` : ''}.` : 'No download has run yet.'; return `Key works. ${n} saved products. ${st}`; })(), rawBalance: '' });
       }
       const bal = await http(id, 'GET', '/balance');
       const list = await refreshInBackground(id);
