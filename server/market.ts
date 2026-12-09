@@ -55,9 +55,17 @@ function baseUrl(id: string): string {
   return m.style === 'reseller' && !/\/reseller\/v1$/i.test(url) ? `${url}/reseller/v1` : url;
 }
 
+/** AccsZone told us to stop until this time. Nothing (sync, test, poller) may call the catalogue before it: every call made while blocked extends the block. */
+const blockedUntil = new Map<string, number>();
+const isCatalogue = (id: string, path: string) => meta(id)?.style === 'accszone' && !path.startsWith('/user') && !path.startsWith('/purchase');
+
 async function http(id: string, method: 'GET' | 'POST', path: string, opts: { query?: Record<string, string>; body?: unknown; wait?: number } = {}): Promise<any> {
   const cfg = sourceConfig(id);
   if (!cfg.apiKey || !cfg.apiUrl) throw new MarketError('This source is not set up yet.', 503);
+  if (method === 'GET' && isCatalogue(id, path)) {
+    const left = (blockedUntil.get(id) || 0) - Date.now();
+    if (left > 0) { setSync(id, { note: `Paused ${Math.ceil(left / 1000)}s: AccsZone is blocking this account (limit shared with other sites). Not sending anything until then.` }); await new Promise(r => setTimeout(r, Math.min(left, 335_000))); }
+  }
   const qs = opts.query ? '?' + new URLSearchParams(opts.query).toString() : '';
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 25_000);
@@ -81,10 +89,12 @@ async function http(id: string, method: 'GET' | 'POST', path: string, opts: { qu
   }
   const code = data && typeof data.error_code === 'string' ? data.error_code : data && typeof data.error === 'string' ? data.error : '';
   const detail = data && (typeof data.detail === 'string' ? data.detail : typeof data.message === 'string' ? data.message : '') || code || `HTTP ${status}`;
+  if (status === 429 && isCatalogue(id, path)) blockedUntil.set(id, Date.now() + Math.min(330, Math.max(5, retryAfter || 30)) * 1000 + 1000);
   if (status === 429 && method === 'GET' && meta(id)!.style === 'accszone' && (opts as any).wait) {
     // AccsZone says how long to wait (Retry-After). Waiting exactly that long is never penalised.
     setSync(id, { note: `AccsZone rate limit: waiting ${Math.min(330, Math.max(5, retryAfter || 30))}s. This limit is shared with every other site using the same AccsZone account.` });
     await new Promise(r => setTimeout(r, Math.min(330, Math.max(5, retryAfter || 30)) * 1000 + 1000));
+    blockedUntil.delete(id);
     return http(id, method, path, { ...opts, wait: (opts as any).wait - 1 } as any);
   }
   // A 4xx means the provider refused. A 5xx may or may not have gone through.
@@ -213,10 +223,13 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
 /** One plain request for the category list, so the admin can see exactly what AccsZone answers (or that nothing answers). */
 async function diagnoseCatalogue(id: string): Promise<string> {
   const cfg = sourceConfig(id); const t0 = Date.now();
+  const left = (blockedUntil.get(id) || 0) - t0;
+  if (left > 0) return `Category test skipped: AccsZone is blocking this account for about ${Math.ceil(left / 1000)} more seconds. Do not press anything until then.`;
   const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 15_000);
   try {
     const r = await fetch(baseUrl(id) + '/categories?per_page=100&page=1', { headers: { 'X-API-Key': cfg.apiKey, Accept: 'application/json' }, signal: ctrl.signal });
     const text = await r.text(); const ms = Date.now() - t0;
+    if (r.status === 429) blockedUntil.set(id, Date.now() + Math.min(330, Math.max(5, Number(r.headers.get('retry-after')) || 30)) * 1000 + 1000);
     let d: any = null; try { d = JSON.parse(text); } catch { /* shown below */ }
     const rows = arrayIn(d); const matched = rows.filter((c: any) => groupOf('', String(c?.title || ''))).map((c: any) => String(c.title));
     return `Category test: HTTP ${r.status} in ${ms}ms, requests left ${r.headers.get('x-ratelimit-remaining') ?? '?'}, retry-after ${r.headers.get('retry-after') ?? 'none'}, ${rows.length} categories, ${matched.length} match (${matched.slice(0, 6).join(', ')})${d ? '' : ' | not JSON: ' + text.slice(0, 120)}${d && d.success === false ? ' | message: ' + String(d.message).slice(0, 120) : ''}`;
