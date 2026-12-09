@@ -117,6 +117,9 @@ function normalize(raw: any, catNames: Map<string, string>): MarketItem | null {
 }
 
 const cache = new Map<string, { at: number; list: MarketItem[] }>();
+/** What the last provider download did, shown by the admin Test button. */
+export const syncInfo = new Map<string, { running: boolean; found: number; error: string; at: number }>();
+const setSync = (id: string, patch: Partial<{ running: boolean; found: number; error: string; at: number }>) => syncInfo.set(id, { running: false, found: 0, error: '', at: Date.now(), ...(syncInfo.get(id) || {}), ...patch });
 const CACHE_MS = 60_000;
 
 export async function fetchCatalog(id: string, force = false): Promise<MarketItem[]> {
@@ -146,7 +149,7 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
       const wanted = new Map<string, MarketItem>();
       const started = Date.now();
       let lastError: any = null;
-      const savePartial = () => { if (wanted.size) db.saveMarketCatalog({ id, at: Date.now() - 25 * 60_000, items: [...wanted.values()] }); };
+      const savePartial = () => { setSync(id, { found: wanted.size }); if (wanted.size) db.saveMarketCatalog({ id, at: Date.now() - 25 * 60_000, items: [...wanted.values()] }); };
       let baseTotal: number | null = null;
       const pull = async (query: Record<string, string>, maxPages: number) => {
         for (let page = 1; page <= maxPages; page++) {
@@ -161,12 +164,13 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
             const stock = Math.max(0, num(r.available_stock) ?? 0);
             wanted.set(String(r.id), { id: String(r.id), name: String(r.title || 'Account').slice(0, 200), category: group, price, stock, inStock: stock > 0 }); // price is in USD
           }
+          savePartial();
           if (!rows.length || !(Number(d?.meta?.current_page) < Number(d?.meta?.last_page))) return;
           await sleep(4100);
         }
       };
       const attempt = async (query: Record<string, string>, maxPages: number) => {
-        try { await pull(query, maxPages); } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; lastError = e; }
+        try { await pull(query, maxPages); } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; lastError = e; setSync(id, { error: String(e?.message || e).slice(0, 200) }); }
         savePartial(); await sleep(4100);
       };
       // 1) the provider's main categories (paged, 100 at a time), keeping only the ones named like a wanted platform
@@ -179,7 +183,7 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
           for (const c of rows) if (c?.id !== undefined && groupOf('', String(c.title || c.name || ''))) catIds.push(String(c.id));
           if (!rows.length || !(Number(d?.meta?.current_page) < Number(d?.meta?.last_page))) break;
         }
-      } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; lastError = e; }
+      } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; lastError = e; setSync(id, { error: String(e?.message || e).slice(0, 200) }); }
       for (const cid of [...new Set(catIds)]) await attempt({ category_id: cid }, 30);
       // 2) no category matched by name: search for each wanted platform instead
       if (!wanted.size) {
@@ -207,12 +211,14 @@ const REFRESH_MS = 60_000;
 const inflight = new Map<string, Promise<MarketItem[]>>();
 function refreshInBackground(id: string): Promise<MarketItem[]> {
   const cur = inflight.get(id); if (cur) return cur;
+  setSync(id, { running: true, error: '', at: Date.now() });
   const p = fetchCatalog(id, true).then(list => {
+    setSync(id, { running: false, found: list.length });
     const prev = db.getMarketCatalog(id);
     if (!prev || meta(id)?.style === 'accszone' || JSON.stringify(prev.items) !== JSON.stringify(list)) db.saveMarketCatalog({ id, at: Date.now(), items: list });
     return list;
   }).finally(() => inflight.delete(id));
-  p.catch(e => console.error(`[market] refresh of ${id} failed: ${e?.message}`));
+  p.catch(e => { setSync(id, { running: false, error: String(e?.message || e).slice(0, 200) }); console.error(`[market] refresh of ${id} failed: ${e?.message}`); });
   return p;
 }
 /** Instant: memory, then the saved copy. Only waits for the provider the very first time, when nothing is saved yet. */
@@ -456,7 +462,7 @@ export function registerMarketRoutes(app: Express, deps: Deps) {
         const d = await http(id, 'GET', '/user/balance');
         refreshInBackground(id).catch(() => {});
         const n = (await getSavedCatalog(id)).length;
-        return res.json({ ok: true, balance: d?.data?.balance ?? null, currency: 'USD', products: n, sample: n ? 'Key works.' : 'Key works. Products are loading; the first ones appear within a minute.', rawBalance: '' });
+        return res.json({ ok: true, balance: d?.data?.balance ?? null, currency: 'USD', products: n, sample: (() => { const si = syncInfo.get(id); const st = si ? `${si.running ? 'Download running' : 'Download finished'}, ${si.found} products found${si.error ? `, last problem: ${si.error}` : ''}.` : 'No download has run yet.'; return `Key works. ${n} saved products. ${st}`; })(), rawBalance: '' });
       }
       const bal = await http(id, 'GET', '/balance');
       const list = await refreshInBackground(id);
