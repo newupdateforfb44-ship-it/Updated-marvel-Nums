@@ -22,6 +22,8 @@ const mergeSources = (sources: HomeSource[]): MergedCategory[] => {
       for (const p of c.products) group.products.push({ ...p, sourceId: src.id });
     }
   }
+  // Cheapest first inside every category (500 before 1000 before 2000...).
+  for (const g of byCat.values()) g.products.sort((a, b) => a.price - b.price || a.name.localeCompare(b.name));
   // Popular platforms first, then A-Z.
   const pins = [/facebook|\bfb\b/i, /tik[\s-]?tok/i, /instagram/i, /twitter|^x$/i];
   const rank = (n: string) => { const i = pins.findIndex(r => r.test(n)); return i < 0 ? pins.length : i; };
