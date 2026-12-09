@@ -135,7 +135,7 @@ const NewOrder: React.FC<{ server: BoostServerInfo; walletBalance: number; onOpe
     if (!cats) return [];
     const q = query.trim().toLowerCase();
     if (q) return cats.flatMap(c => c.services.filter(s => s.name.toLowerCase().includes(q) || c.category.toLowerCase().includes(q) || s.id === q).map(s => ({ ...s, category: c.category }))).slice(0, 60);
-    return (cats.find(c => c.category === category)?.services || []).map(s => ({ ...s, category }));
+    return [...(cats.find(c => c.category === category)?.services || [])].sort((a, b) => a.per1000 - b.per1000).map(s => ({ ...s, category }));
   }, [cats, category, query]);
 
   const quantity = Number(qty);
