@@ -139,19 +139,56 @@ export async function fetchCatalog(id: string, force = false): Promise<MarketIte
         if (!d?.count && rows.length < 2) break;
       }
     } else if (style === 'accszone') {
-      // The whole list is read and filtered here, so a category the provider names just "X" is not missed.
-      for (let page = 1; page <= 300; page++) {
-        const d = await http(id, 'GET', '/listings', { query: { per_page: '100', page: String(page) }, wait: 5 });
-        const rows = arrayIn(d);
-        for (const r of rows) {
-          const group = groupOf(String(r?.title || ''), String(r?.category?.title || ''));
-          const price = num(r?.price);
-          if (!group || r?.id === undefined || price === null || price <= 0) continue;
-          const stock = Math.max(0, num(r.available_stock) ?? 0);
-          items.push({ id: String(r.id), name: String(r.title || 'Account').slice(0, 200), category: group, price, stock, inStock: stock > 0 }); // price is in USD
+      // Only the wanted platforms are asked for (by search word and by category), never the provider's whole catalog.
+      // Results are saved after every step, so products show on the site within a minute instead of after everything.
+      const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+      const wanted = new Map<string, MarketItem>();
+      const started = Date.now();
+      let lastError: any = null;
+      const savePartial = () => { if (wanted.size) db.saveMarketCatalog({ id, at: Date.now() - 25 * 60_000, items: [...wanted.values()] }); };
+      let baseTotal: number | null = null;
+      try { baseTotal = num((await http(id, 'GET', '/listings', { query: { per_page: '1' }, wait: 5 }))?.meta?.total); } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; }
+      const pull = async (query: Record<string, string>, maxPages: number) => {
+        for (let page = 1; page <= maxPages; page++) {
+          if (Date.now() - started > 25 * 60_000) return;
+          const d = await http(id, 'GET', '/listings', { query: { ...query, per_page: '100', page: String(page) }, wait: 5 });
+          const rows = arrayIn(d);
+          if (page === 1 && baseTotal !== null && num(d?.meta?.total) === baseTotal) return; // the provider ignored the filter: skip it
+          for (const r of rows) {
+            const group = groupOf(String(r?.title || ''), String(r?.category?.title || ''));
+            const price = num(r?.price);
+            if (!group || r?.id === undefined || price === null || price <= 0) continue;
+            const stock = Math.max(0, num(r.available_stock) ?? 0);
+            wanted.set(String(r.id), { id: String(r.id), name: String(r.title || 'Account').slice(0, 200), category: group, price, stock, inStock: stock > 0 }); // price is in USD
+          }
+          if (!rows.length || !(Number(d?.meta?.current_page) < Number(d?.meta?.last_page))) return;
+          await sleep(1200);
         }
-        if (!rows.length || !(Number(d?.meta?.current_page) < Number(d?.meta?.last_page))) break;
-      }
+      };
+      const attempt = async (query: Record<string, string>, maxPages: number) => {
+        try { await pull(query, maxPages); } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; lastError = e; }
+        savePartial(); await sleep(800);
+      };
+      // 1) the provider's own categories that match the wanted platforms
+      const catIds: string[] = [];
+      try {
+        for (const c of arrayIn(await http(id, 'GET', '/categories'))) {
+          if (c?.id === undefined) continue;
+          if (groupOf('', String(c.title || c.name || ''))) catIds.push(String(c.id));
+          try {
+            const sd = await http(id, 'GET', `/categories/${c.id}/subcategories`);
+            const subs = Array.isArray(sd?.data?.subcategories) ? sd.data.subcategories : arrayIn(sd);
+            for (const sc of subs) if (sc?.id !== undefined && groupOf('', String(sc.title || sc.name || ''))) catIds.push(String(sc.id));
+          } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; }
+          await sleep(800);
+        }
+      } catch (e: any) { if (e?.status === 401 || e?.status === 403) throw e; }
+      for (const cid of [...new Set(catIds)]) await attempt({ category_id: cid }, 15);
+      // 2) a search for each wanted platform, most popular first
+      const WORDS = ['facebook', 'tiktok', 'instagram', 'twitter', 'gmail', 'google voice', 'whatsapp', 'telegram', 'threads', 'hotmail', 'outlook', 'yahoo', 'pinterest', 'esim', 'grindr', 'snapchat', 'discord', 'twitch', 'reddit'];
+      for (const w of WORDS) await attempt({ search: w }, 10);
+      if (!wanted.size && lastError) throw lastError;
+      items.push(...wanted.values());
     } else {
       for (const r of arrayIn(await http(id, 'GET', '/products'))) { const n = normalize(r, catNames); if (n) items.push(n); }
     }
@@ -171,7 +208,7 @@ function refreshInBackground(id: string): Promise<MarketItem[]> {
   const cur = inflight.get(id); if (cur) return cur;
   const p = fetchCatalog(id, true).then(list => {
     const prev = db.getMarketCatalog(id);
-    if (!prev || JSON.stringify(prev.items) !== JSON.stringify(list)) db.saveMarketCatalog({ id, at: Date.now(), items: list });
+    if (!prev || meta(id)?.style === 'accszone' || JSON.stringify(prev.items) !== JSON.stringify(list)) db.saveMarketCatalog({ id, at: Date.now(), items: list });
     return list;
   }).finally(() => inflight.delete(id));
   p.catch(e => console.error(`[market] refresh of ${id} failed: ${e?.message}`));
@@ -418,7 +455,7 @@ export function registerMarketRoutes(app: Express, deps: Deps) {
         const d = await http(id, 'GET', '/user/balance');
         refreshInBackground(id).catch(() => {});
         const n = (await getSavedCatalog(id)).length;
-        return res.json({ ok: true, balance: d?.data?.balance ?? null, currency: 'USD', products: n, sample: n ? 'Key works.' : 'Key works. Products are downloading; this can take a few minutes.', rawBalance: '' });
+        return res.json({ ok: true, balance: d?.data?.balance ?? null, currency: 'USD', products: n, sample: n ? 'Key works.' : 'Key works. Products are loading; the first ones appear within a minute.', rawBalance: '' });
       }
       const bal = await http(id, 'GET', '/balance');
       const list = await refreshInBackground(id);
