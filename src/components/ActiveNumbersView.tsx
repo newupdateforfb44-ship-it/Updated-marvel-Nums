@@ -18,6 +18,9 @@ import { Order } from '../types';
 import { api } from '../api/client';
 import { resolveCountryFlag } from '../utils/countryData';
 
+/** Used only for older orders saved before cancelAvailableAt existed; the server decides the real time. */
+const CANCEL_LOCK_FALLBACK_MS = 4 * 60 * 1000;
+
 interface ActiveNumbersViewProps {
   orders: Order[];
   onRefresh: () => void;
@@ -68,6 +71,11 @@ export const ActiveNumbersView: React.FC<ActiveNumbersViewProps> = ({
         type: 'error',
         text: 'Cannot cancel order: Your verification SMS code has already been received!'
       });
+      return;
+    }
+    const opensAt = order.cancelAvailableAt || order.createdAt + CANCEL_LOCK_FALLBACK_MS;
+    if (Date.now() < opensAt) {
+      setActionMsg({ type: 'error', text: 'Cancel & Refund unlocks a few minutes after purchase. Please wait for the timer.' });
       return;
     }
     setOrderToCancel(order);
@@ -138,7 +146,7 @@ export const ActiveNumbersView: React.FC<ActiveNumbersViewProps> = ({
           <div className="max-w-md mx-auto space-y-1">
             <h3 className="text-sm font-bold text-slate-50">No Active Phone Lines Right Now</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
-              When you purchase a virtual number, it appears here instantly with a 15-minute countdown and live OTP capture.
+              When you purchase a virtual number, it appears here instantly with a 20-minute countdown and live OTP capture. If no code arrives, you are refunded automatically.
             </p>
           </div>
           <button
@@ -154,7 +162,12 @@ export const ActiveNumbersView: React.FC<ActiveNumbersViewProps> = ({
           {activeOrders.map(order => {
             // Calculate remaining countdown
             const timeLeftMs = Math.max(0, order.expiresAt - now);
-            const totalDurationMs = 15 * 60 * 1000;
+            const totalDurationMs = 20 * 60 * 1000;
+            // Cancel & Refund stays locked for the first few minutes after purchase
+            const cancelOpensAt = order.cancelAvailableAt || order.createdAt + CANCEL_LOCK_FALLBACK_MS;
+            const lockLeftMs = Math.max(0, cancelOpensAt - now);
+            const lockLeftText = `${Math.floor(lockLeftMs / 60000)}:${String(Math.floor((lockLeftMs % 60000) / 1000)).padStart(2, '0')}`;
+            const lockTotalMs = Math.max(1, cancelOpensAt - order.createdAt);
             const progressPercent = Math.max(0, Math.min(100, (timeLeftMs / totalDurationMs) * 100));
 
             const minutes = Math.floor(timeLeftMs / 60000);
@@ -269,10 +282,10 @@ export const ActiveNumbersView: React.FC<ActiveNumbersViewProps> = ({
                       <div className="p-4 rounded-2xl bg-slate-950/90 border border-slate-800 space-y-1">
                         <div className="text-xs font-bold text-amber-700 flex items-center gap-1.5">
                           <AlertTriangle className="w-4 h-4" />
-                          <span>15-Minute Window Expired</span>
+                          <span>No code in 20 minutes</span>
                         </div>
                         <p className="text-[11px] text-slate-400 leading-relaxed">
-                          The 15-minute countdown elapsed without cancellation. As per policy, numbers not cancelled within 15 minutes are not refunded.
+                          This number has been released. ₦{order.customerPrice.toLocaleString()} is being returned to your wallet automatically.
                         </p>
                       </div>
                     ) : (
@@ -311,10 +324,28 @@ export const ActiveNumbersView: React.FC<ActiveNumbersViewProps> = ({
                       </div>
                     ) : isExpired ? (
                       <div className="text-right space-y-1 w-full p-3 rounded-2xl bg-slate-950 border border-slate-800">
-                        <span className="text-xs font-bold text-slate-400">Session Closed</span>
-                        <p className="text-[10px] text-slate-500">15-minute window elapsed</p>
+                        <span className="text-xs font-bold text-slate-400">Refunding…</span>
+                        <p className="text-[10px] text-slate-500">No code arrived, money goes back to your wallet</p>
                       </div>
                     ) : (
+                      lockLeftMs > 0 ? (
+                      <div className="w-full space-y-1.5 text-right">
+                        <button
+                          id={`cancel-order-btn-${order.id}`}
+                          disabled
+                          className="w-full px-4 py-2.5 rounded-xl bg-slate-900 text-slate-500 border border-slate-800 text-xs font-bold flex items-center justify-center gap-2 cursor-not-allowed"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Cancel available in <span className="font-mono text-slate-300">{lockLeftText}</span></span>
+                        </button>
+                        <div className="h-1 w-full rounded-full bg-slate-800 overflow-hidden">
+                          <div className="h-full bg-amber-500 transition-all duration-1000" style={{ width: `${100 - Math.min(100, (lockLeftMs / lockTotalMs) * 100)}%` }} />
+                        </div>
+                        <p className="text-[10px] text-slate-500 text-center">
+                          Not cancelling? If no code arrives in 20 minutes, you're refunded automatically.
+                        </p>
+                      </div>
+                      ) : (
                       <div className="w-full space-y-1.5 text-right">
                         <button
                           id={`cancel-order-btn-${order.id}`}
@@ -338,6 +369,7 @@ export const ActiveNumbersView: React.FC<ActiveNumbersViewProps> = ({
                           Full ₦{order.customerPrice.toLocaleString()} returned to your wallet immediately
                         </p>
                       </div>
+                      )
                     )}
                   </div>
 

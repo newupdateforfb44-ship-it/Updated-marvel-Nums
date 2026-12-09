@@ -301,14 +301,14 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
               <div className="text-[11px] text-slate-400 space-y-1.5 pt-1">
                 <div className="flex items-center gap-2 text-emerald-700 font-semibold">
                   <Clock className="w-3.5 h-3.5" />
-                  <span>15-Minute Countdown Active</span>
+                  <span>20-Minute Countdown Active</span>
                 </div>
                 <p className="leading-relaxed text-slate-400">
                   • As soon as the verification SMS arrives, your code will show here instantly.
                   <br />
-                  • If you cancel before the code arrives or before 15 minutes expire, your wallet will be refunded immediately and the line released.
+                  • Cancel & Refund unlocks 4 minutes after purchase (the provider does not allow earlier cancels).
                   <br />
-                  • If not cancelled within 15 minutes or once a code is received, the line cannot be cancelled.
+                  • If no code arrives within 20 minutes, your money is returned to your wallet automatically. Once a code arrives, the number cannot be cancelled.
                 </p>
               </div>
             </div>
@@ -458,7 +458,7 @@ export const BuyNumberView: React.FC<BuyNumberViewProps> = ({
               <div className="flex items-baseline justify-center sm:justify-start gap-2">
                 <span className="text-xs text-slate-400">Total Price:</span>
                 <span className="text-2xl font-extrabold text-slate-50 font-mono">₦{selectedService.customerPrice.toLocaleString('en-NG')}</span>
-                <span className="text-[10px] text-emerald-700 font-medium">(15-min countdown window)</span>
+                <span className="text-[10px] text-emerald-700 font-medium">(20-min window · auto refund if no code)</span>
               </div>
             </div>
 

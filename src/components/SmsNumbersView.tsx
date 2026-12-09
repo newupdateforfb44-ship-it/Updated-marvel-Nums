@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Smartphone, Loader2, RefreshCw, X, MessageSquareText, Search, ShoppingCart } from 'lucide-react';
+import { Smartphone, Loader2, RefreshCw, X, MessageSquareText, Search, ShoppingCart, Lock } from 'lucide-react';
 import { Page, PageHeader, WalletChip, Tabs, BackButton, EmptyState, FocusCard, SearchBox } from './ui/PageKit';
 import { Step } from './ui/Steps';
 import { confirmDialog } from './ui/Dialogs';
@@ -7,7 +7,7 @@ import { api } from '../api/client';
 import { money, newRef, CopyButton, useCountdown, StatusPill, usePolling, ErrorNote, InfoNote } from './smsShared';
 
 interface Props { walletBalance: number; onOpenFundWallet: () => void; onBalanceUpdated: (n: number) => void }
-interface NumOrder { id: string; server: number | null; country: string; service: string; number: string; price: number; status: string; sms: string | null; createdAt: number; expiresAt: number | null; canCancel: boolean; canResend: boolean }
+interface NumOrder { id: string; server: number | null; country: string; service: string; number: string; price: number; status: string; sms: string | null; createdAt: number; expiresAt: number | null; cancelAvailableAt?: number | null; canCancel: boolean; canResend: boolean }
 interface Svc { id: string; name: string; price: number }
 
 /** Server II (on the Buy Number page): pick a line, a country and a service, then wait for the code. */
@@ -163,6 +163,9 @@ const NumberCard: React.FC<{ initial: NumOrder; onChanged: () => void }> = ({ in
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   const left = useCountdown(o.status === 'waiting' ? o.expiresAt : null);
+  const lockUntil = o.status === 'waiting' && o.cancelAvailableAt && o.cancelAvailableAt > Date.now() ? o.cancelAvailableAt : null;
+  const lockLeft = useCountdown(lockUntil);
+  const locked = !!lockUntil && lockLeft !== 'Expired';
   useEffect(() => { setO(initial); }, [initial]);
 
   const check = useCallback(() => { api.sms.get<{ order: NumOrder }>(`/numbers/sms/${o.id}`).then(r => { setO(r.order); if (r.order.status !== 'waiting') onChanged(); }).catch(() => {}); }, [o.id, onChanged]);
@@ -192,14 +195,20 @@ const NumberCard: React.FC<{ initial: NumOrder; onChanged: () => void }> = ({ in
           <div><div className="text-[10px] uppercase tracking-wider font-bold text-emerald-700">Your code</div><div className="font-mono text-2xl font-black text-slate-50 break-all">{o.sms}</div></div><CopyButton value={o.sms} />
         </div>
       ) : o.status === 'waiting' ? (
-        <div className="flex items-center gap-2 text-xs text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700" /> Waiting for the code{left ? ` · ${left} left` : ''}</div>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-xs text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700" /> Waiting for the code{left && left !== 'Expired' ? ` · ${left} left` : ''}</div>
+          {left === 'Expired' && <div className="text-[11px] text-amber-700 font-semibold">No code in 20 minutes. Your {money(o.price)} is being returned to your wallet.</div>}
+        </div>
+      ) : o.status === 'expired' && !o.sms ? (
+        <div className="text-[11px] text-slate-400">No code arrived. {money(o.price)} was refunded to your wallet.</div>
       ) : null}
       <ErrorNote text={err} /><InfoNote text={msg} />
       {o.status === 'waiting' && (
         <div className="flex gap-2">
           <button onClick={check} className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 inline-flex items-center gap-1.5"><RefreshCw className="w-3.5 h-3.5" />Check now</button>
           {o.canResend && <button onClick={() => act('resend')} disabled={!!busy} className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 disabled:opacity-50">{busy === 'resend' ? 'Asking…' : 'Send code again'}</button>}
-          {o.canCancel && <button onClick={() => act('cancel')} disabled={!!busy} className="px-3 py-2 rounded-xl bg-rose-500/10 text-rose-600 text-xs font-bold disabled:opacity-50 inline-flex items-center gap-1.5 ml-auto"><X className="w-3.5 h-3.5" />{busy === 'cancel' ? 'Cancelling…' : 'Cancel'}</button>}
+          {o.canCancel && locked && <button disabled className="px-3 py-2 rounded-xl bg-slate-800 text-slate-500 text-xs font-bold inline-flex items-center gap-1.5 ml-auto cursor-not-allowed"><Lock className="w-3.5 h-3.5" />Cancel in <span className="font-mono">{lockLeft}</span></button>}
+          {o.canCancel && !locked && left !== 'Expired' && <button onClick={() => act('cancel')} disabled={!!busy} className="px-3 py-2 rounded-xl bg-rose-500/10 text-rose-600 text-xs font-bold disabled:opacity-50 inline-flex items-center gap-1.5 ml-auto"><X className="w-3.5 h-3.5" />{busy === 'cancel' ? 'Cancelling…' : 'Cancel'}</button>}
         </div>
       )}
     </div>
