@@ -471,6 +471,18 @@ app.get('/api/services/list', async (req, res) => {
   }
 });
 
+app.get('/api/services/pools', async (req, res) => {
+  try {
+    const serverId = (req.query.server as any) || 'grizzly';
+    const countryId = String(req.query.country || '0');
+    const service = String(req.query.service || 'wa');
+    const pools = await numberProvider.getPools(serverId, countryId, service);
+    res.json({ pools });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Failed to load number pools' });
+  }
+});
+
 app.get('/api/services/price', async (req, res) => {
   try {
     const serverId = (req.query.server as any) || 'grizzly';
@@ -493,6 +505,7 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
       return res.status(403).json({ error: `Your account is restricted and cannot buy numbers right now.${user.restrictReason ? ' Reason: ' + user.restrictReason : ''} Please contact support.` });
     }
     const { serverId, countryId, countryName, serviceCode, serviceName, expectedPrice } = req.body;
+    const poolCost = Number(req.body.poolCost) > 0 ? Number(req.body.poolCost) : undefined;
 
     if (!serverId || !serviceCode) {
       return res.status(400).json({ error: 'Server and service are required.' });
@@ -511,12 +524,13 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
     const priceInfo = await numberProvider.getRealtimePrice(
       serverId,
       countryId,
-      serviceCode
+      serviceCode,
+      poolCost
     );
 
     const customerPrice = priceInfo.customerPrice;
     if (!priceInfo.available || !(customerPrice > 0)) {
-      return res.status(400).json({ error: 'No numbers are available for this country and service right now. Try another country.' });
+      return res.status(400).json({ error: 'No numbers are available in this pool right now. Please pick another pool or country.' });
     }
     // Never charge more than the customer saw on screen.
     if (expectedPrice !== undefined && Number(expectedPrice) > 0 && customerPrice > Number(expectedPrice)) {
@@ -545,7 +559,8 @@ app.post('/api/orders/buy', requireAuth, async (req, res) => {
         serverId,
         countryId,
         serviceCode,
-        priceInfo.providerPrice
+        priceInfo.providerPrice,
+        poolCost
       );
     } catch (e) {
       releaseHold();
