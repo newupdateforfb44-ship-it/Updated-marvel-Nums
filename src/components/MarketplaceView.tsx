@@ -30,6 +30,8 @@ const mergeSources = (sources: HomeSource[]): MergedCategory[] => {
 
 const money = (n: number) => `₦${n.toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 const MAX_QTY = 20;
+/** Each category first shows this many items; "See more" adds the same number again. */
+const PAGE = 20;
 
 interface Props { walletBalance: number; onOpenFundWallet: () => void; onBalanceUpdated: (n: number) => void }
 
@@ -68,6 +70,7 @@ const Section: React.FC<{ cats: MergedCategory[]; loadError: string; reload: () 
   const [cat, setCat] = useState('');
   const [pick, setPick] = useState<MergedItem | null>(null);
   const [bought, setBought] = useState<MarketOrderView | null>(null);
+  const [limits, setLimits] = useState<Record<string, number>>({});
 
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase();
@@ -93,7 +96,7 @@ const Section: React.FC<{ cats: MergedCategory[]; loadError: string; reload: () 
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {c.products.map(p => (
+            {c.products.slice(0, limits[c.category] ?? PAGE).map(p => (
               <div key={p.sourceId + ':' + p.id} className={`rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden flex flex-col ${p.inStock ? '' : 'opacity-60'}`}>
                 <div className="p-4 flex-1">
                   <div className="flex items-start gap-3">
@@ -117,6 +120,14 @@ const Section: React.FC<{ cats: MergedCategory[]; loadError: string; reload: () 
               </div>
             ))}
           </div>
+          {c.products.length > (limits[c.category] ?? PAGE) && (
+            <button onClick={() => setLimits(l => ({ ...l, [c.category]: (l[c.category] ?? PAGE) + PAGE }))} className="w-full py-3 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800 text-sm font-bold text-emerald-700 transition-colors">
+              See more ({Math.min(PAGE, c.products.length - (limits[c.category] ?? PAGE))} more of {c.products.length - (limits[c.category] ?? PAGE)} left)
+            </button>
+          )}
+          {(limits[c.category] ?? PAGE) > PAGE && c.products.length <= (limits[c.category] ?? PAGE) && (
+            <button onClick={() => setLimits(l => ({ ...l, [c.category]: PAGE }))} className="w-full py-2 text-xs font-bold text-slate-400 hover:text-slate-300">Show less</button>
+          )}
         </div>
       ))}
     </div>
