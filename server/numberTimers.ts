@@ -7,7 +7,7 @@
  *  - When the 20 minutes end with no code, the customer is refunded automatically within seconds.
  */
 export const NUMBER_LIFETIME_MS = 20 * 60_000;
-export const CANCEL_LOCK_MS = 4 * 60_000;
+export const CANCEL_LOCK_MS = 5 * 60_000;
 
 /** When Cancel & Refund unlocks for an order (older orders without the field fall back to createdAt). */
 export const cancelOpensAt = (o: { createdAt: number; cancelAvailableAt?: number | null }) =>
