@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { db, User, SmsOrder } from './db.js';
 import { applyAdjust } from './priceAdjust.js';
 import { fixedPrice, tierPrice, featureOn } from './pricingCore.js';
+import { NUMBER_LIFETIME_MS, CANCEL_LOCK_MS, cancelOpensAt, waitText } from './numberTimers.js';
 
 /**
  * SMS-Cool: three services on one provider and one API key.
@@ -164,10 +165,14 @@ const guard = (flag: Guard, name: string) => (_req: Request, res: Response, next
   next();
 };
 
+/** A Server II number ends 20 minutes after purchase (or earlier if the provider says so). */
+const numberExpiry = (o: SmsOrder) => Math.min(o.expiresAt || Infinity, o.createdAt + NUMBER_LIFETIME_MS);
+
 // ------------------------------------------------------------------ views (what a customer may see)
 const safeNum = (o: SmsOrder) => ({
   id: o.id, server: o.server || null, country: o.countryName, service: o.serviceName, number: o.phone || '', price: o.price, status: o.status,
-  sms: o.sms || null, createdAt: o.createdAt, expiresAt: o.expiresAt || null,
+  sms: o.sms || null, createdAt: o.createdAt, expiresAt: o.kind === 'number' ? numberExpiry(o) : (o.expiresAt || null),
+  cancelAvailableAt: cancelOpensAt(o),
   canCancel: ['waiting', 'pending'].includes(o.status) && !o.sms && !!o.supplierOrderId,
   canResend: o.status === 'waiting' && !o.sms && !!o.supplierOrderId
 });
@@ -263,6 +268,15 @@ async function syncNumber(o: SmsOrder): Promise<SmsOrder> {
     call('/complete/' + encodeURIComponent(o.supplierOrderId)).catch(() => {});
   } else if (st === 'cancelled') claimRefund(o.id, 'expired', 'Number order refund (no code received)');
   return db.getSmsOrderById(o.id) || o;
+}
+/** 20 minutes passed with no code: last check, release at the provider, refund once. */
+async function expireNumber(o: SmsOrder): Promise<void> {
+  const checked = await syncNumber(o).catch(() => o);
+  const cur = db.getSmsOrderById(o.id) || checked;
+  if (cur.refunded || cur.sms || !['waiting', 'pending'].includes(cur.status)) return;
+  if (cur.supplierOrderId) await call('/cancel/' + encodeURIComponent(cur.supplierOrderId)).catch(() => null);
+  const again = db.getSmsOrderById(o.id);
+  if (again && !again.sms && again.status !== 'received') claimRefund(o.id, 'expired', 'Auto refund (no code in 20 minutes)');
 }
 async function syncEmail(o: SmsOrder): Promise<SmsOrder> {
   if (!o.emailId || o.code || ['received', 'cancelled', 'refunded', 'failed'].includes(o.status)) return o;
@@ -363,7 +377,14 @@ export function registerSmsCoolRoutes(app: Express, deps: Deps) {
         return d;
       });
       if (!r) return;
-      db.updateSmsOrder(order.id, { supplierOrderId: String(r.d.order_id), phone: String(r.d.phone || ''), providerCost: Number(r.d.price) || svc.usd, expiresAt: parseDate(r.d.expires_at), status: 'waiting' });
+      const bought = Date.now();
+      const providerEnd = parseDate(r.d.expires_at);
+      db.updateSmsOrder(order.id, {
+        supplierOrderId: String(r.d.order_id), phone: String(r.d.phone || ''), providerCost: Number(r.d.price) || svc.usd,
+        expiresAt: Math.min(providerEnd || Infinity, bought + NUMBER_LIFETIME_MS),
+        cancelAvailableAt: bought + CANCEL_LOCK_MS,
+        status: 'waiting'
+      });
       addTx(user.id, 'PURCHASE', p.price, 'Server II: ' + svc.name);
       res.json({ ok: true, order: safeNum(db.getSmsOrderById(order.id)!), balance: r.balance });
     } catch (e: any) { console.error('[sms-cool] number buy failed:', e?.message); fail(res, e); }
@@ -385,12 +406,15 @@ export function registerSmsCoolRoutes(app: Express, deps: Deps) {
     const o = own(req, res, ['number']); if (!o) return;
     if (o.refunded || o.status === 'cancelled' || o.status === 'expired') return res.json({ ok: true, order: safeNum(o) });
     if (!o.supplierOrderId || o.sms || o.status === 'received') return res.status(400).json({ error: 'This order can no longer be cancelled.' });
+    const opensAt = cancelOpensAt(o);
+    if (Date.now() < opensAt) return res.status(400).json({ error: `Cancel & Refund unlocks in ${waitText(opensAt - Date.now())}. Please wait for the timer.`, order: safeNum(o) });
     try {
       let d: any;
       try { d = await call('/cancel/' + encodeURIComponent(o.supplierOrderId)); }
       catch { const f = await syncNumber(o).catch(() => null); if (f && (f.status === 'cancelled' || f.status === 'expired')) return res.json({ ok: true, order: safeNum(f) }); return res.status(400).json({ error: 'This order can no longer be cancelled.' }); }
       if (String(d.status) !== 'success') return res.status(400).json({ error: 'The provider has not confirmed the cancellation.' });
-      claimRefund(o.id, 'cancelled', 'Number cancellation refund');
+      const fresh = db.getSmsOrderById(o.id);
+      if (fresh && !fresh.sms && fresh.status !== 'received') claimRefund(o.id, 'cancelled', 'Number cancellation refund');
       res.json({ ok: true, order: safeNum(db.getSmsOrderById(o.id)!) });
     } catch (e) { fail(res, e); }
   });
@@ -681,4 +705,15 @@ export function startSmsCoolPoller() {
     } finally { running = false; }
   };
   setInterval(() => { sweep().catch(() => {}); }, 90_000).unref?.();
+
+  // Fast expiry loop: refund numbers within seconds of their 20 minutes running out.
+  let expiring = false;
+  setInterval(async () => {
+    if (expiring || !smsConfig().apiKey) return; expiring = true;
+    try {
+      const now = Date.now();
+      const due = db.getSmsOrders().filter(o => o.kind === 'number' && ['waiting', 'pending'].includes(o.status) && !!o.supplierOrderId && !o.refunded && !o.sms && numberExpiry(o) <= now).slice(0, 20);
+      for (const o of due) { try { await expireNumber(o); } catch { /* next round */ } }
+    } finally { expiring = false; }
+  }, 5_000).unref?.();
 }

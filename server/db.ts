@@ -61,7 +61,9 @@ export interface Order {
   status: 'WAITING_SMS' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED';
   otpCode: string | null;
   createdAt: number;
-  expiresAt: number; // 15 minutes (900000 ms)
+  expiresAt: number; // 20 minutes after purchase
+  /** Cancel & Refund unlocks at this time (a few minutes after purchase). */
+  cancelAvailableAt?: number;
   receivedAt: number | null;
   cancelledAt: number | null;
   refunded: boolean;
@@ -257,7 +259,7 @@ export interface SmsOrder {
   updatedAt: number;
   // numbers
   server?: number; supplierOrderId?: string; countryCode?: string; countryName?: string; serviceId?: string; serviceName?: string;
-  phone?: string; sms?: string | null; resends?: number; expiresAt?: number | null;
+  phone?: string; sms?: string | null; resends?: number; expiresAt?: number | null; cancelAvailableAt?: number | null;
   // emails
   emailId?: string; email?: string; code?: string | null; domain?: string; site?: string;
   // rentals
