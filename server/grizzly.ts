@@ -227,29 +227,48 @@ export class GrizzlyService {
   }
 
   /** The cheapest pool that still has numbers for this service and country. */
-  private async quote(countryId: string, service: string): Promise<{ costUsd: number; count: number } | null> {
+  /** Every pool (price level) that still has numbers, cheapest first. */
+  private async openPools(countryId: string, service: string): Promise<{ costUsd: number; count: number }[]> {
+    const d = await this.request('getPricesV2', { service, country: countryId });
+    const tiers = d?.[countryId]?.[service] || {};
+    return Object.entries<any>(tiers).filter(([, c]) => Number(c) > 0).map(([k, c]) => ({ costUsd: Number(k), count: Number(c) })).filter(t => t.costUsd > 0).sort((a, b) => a.costUsd - b.costUsd);
+  }
+
+  /** Pools for the customer screen: each with our naira price and how many numbers are left. */
+  public async getPools(countryId: string, service: string) {
+    let open: { costUsd: number; count: number }[] = [];
+    try { open = await this.openPools(countryId, service); } catch (e: any) { if (e.network) throw e; }
+    if (!open.length) { const q = await this.quote(countryId, service); if (q) open = [q]; }
+    return open.map(t => { const p = this.price(t.costUsd, { countryId, service }); return { poolCost: t.costUsd, count: t.count, providerPrice: p.providerPrice, customerPrice: p.customerPrice }; });
+  }
+
+  private async quote(countryId: string, service: string, poolCost?: number): Promise<{ costUsd: number; count: number } | null> {
     try {
-      const d = await this.request('getPricesV2', { service, country: countryId });
-      const tiers = d?.[countryId]?.[service] || {};
-      const open = Object.entries<any>(tiers).filter(([, c]) => Number(c) > 0).map(([k, c]) => ({ costUsd: Number(k), count: Number(c) })).filter(t => t.costUsd > 0).sort((a, b) => a.costUsd - b.costUsd);
+      const open = await this.openPools(countryId, service);
+      if (poolCost && poolCost > 0) {
+        // The customer chose a specific pool: use exactly that one (or fail if it just sold out).
+        const hit = open.find(t => Math.abs(t.costUsd - poolCost) < 1e-9);
+        return hit || null;
+      }
       if (open.length) return open[0];
     } catch (e: any) { if (e.network) throw e; /* fall back below */ }
+    if (poolCost && poolCost > 0) return null;
     const p = await this.request('getPrices', { country: countryId, service });
     const info = p?.[countryId]?.[service];
     return info && Number(info.count) > 0 && Number(info.cost) > 0 ? { costUsd: Number(info.cost), count: Number(info.count) } : null;
   }
 
-  public async getRealtimePrice(countryId: string, service: string) {
-    const q = await this.quote(countryId, service);
+  public async getRealtimePrice(countryId: string, service: string, poolCost?: number) {
+    const q = await this.quote(countryId, service, poolCost);
     if (!q) return { providerPrice: 0, customerPrice: 0, available: false };
     const p = this.price(q.costUsd, { countryId, service });
     return { providerPrice: p.providerPrice, customerPrice: p.customerPrice, available: true };
   }
 
   // ---- buying
-  public async purchaseNumber(countryId: string, service: string, quotedProviderPriceNgn?: number): Promise<{ success: boolean; providerOrderId?: string; phoneNumber?: string; providerPrice?: number; customerPrice?: number; error?: string; rawResponse?: string }> {
+  public async purchaseNumber(countryId: string, service: string, quotedProviderPriceNgn?: number, poolCost?: number): Promise<{ success: boolean; providerOrderId?: string; phoneNumber?: string; providerPrice?: number; customerPrice?: number; error?: string; rawResponse?: string }> {
     let q: { costUsd: number; count: number } | null;
-    try { q = await this.quote(countryId, service); } catch (e: any) { return { success: false, error: e.message }; }
+    try { q = await this.quote(countryId, service, poolCost); } catch (e: any) { return { success: false, error: e.message }; }
     if (!q) return { success: false, error: ERRORS.NO_NUMBERS };
     // Never pay more than the price the customer was shown.
     if (quotedProviderPriceNgn && this.toNgn(q.costUsd) > quotedProviderPriceNgn + 1) return { success: false, error: ERRORS.WRONG_MAX_PRICE };

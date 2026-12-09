@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { db, User, SmsOrder } from './db.js';
 import { applyAdjust } from './priceAdjust.js';
 import { fixedPrice, tierPrice, featureOn } from './pricingCore.js';
-import { NUMBER_LIFETIME_MS, CANCEL_LOCK_MS, cancelOpensAt, waitText } from './numberTimers.js';
+import { NUMBER_LIFETIME_MS, CANCEL_LOCK_SMS_MS, cancelOpensAt, waitText } from './numberTimers.js';
 
 /**
  * SMS-Cool: three services on one provider and one API key.
@@ -172,7 +172,7 @@ const numberExpiry = (o: SmsOrder) => Math.min(o.expiresAt || Infinity, o.create
 const safeNum = (o: SmsOrder) => ({
   id: o.id, server: o.server || null, country: o.countryName, service: o.serviceName, number: o.phone || '', price: o.price, status: o.status,
   sms: o.sms || null, createdAt: o.createdAt, expiresAt: o.kind === 'number' ? numberExpiry(o) : (o.expiresAt || null),
-  cancelAvailableAt: cancelOpensAt(o),
+  cancelAvailableAt: cancelOpensAt(o, CANCEL_LOCK_SMS_MS),
   canCancel: ['waiting', 'pending'].includes(o.status) && !o.sms && !!o.supplierOrderId,
   canResend: o.status === 'waiting' && !o.sms && !!o.supplierOrderId
 });
@@ -382,7 +382,7 @@ export function registerSmsCoolRoutes(app: Express, deps: Deps) {
       db.updateSmsOrder(order.id, {
         supplierOrderId: String(r.d.order_id), phone: String(r.d.phone || ''), providerCost: Number(r.d.price) || svc.usd,
         expiresAt: Math.min(providerEnd || Infinity, bought + NUMBER_LIFETIME_MS),
-        cancelAvailableAt: bought + CANCEL_LOCK_MS,
+        cancelAvailableAt: bought + CANCEL_LOCK_SMS_MS,
         status: 'waiting'
       });
       addTx(user.id, 'PURCHASE', p.price, 'Server II: ' + svc.name);
@@ -406,7 +406,7 @@ export function registerSmsCoolRoutes(app: Express, deps: Deps) {
     const o = own(req, res, ['number']); if (!o) return;
     if (o.refunded || o.status === 'cancelled' || o.status === 'expired') return res.json({ ok: true, order: safeNum(o) });
     if (!o.supplierOrderId || o.sms || o.status === 'received') return res.status(400).json({ error: 'This order can no longer be cancelled.' });
-    const opensAt = cancelOpensAt(o);
+    const opensAt = cancelOpensAt(o, CANCEL_LOCK_SMS_MS);
     if (Date.now() < opensAt) return res.status(400).json({ error: `Cancel & Refund unlocks in ${waitText(opensAt - Date.now())}. Please wait for the timer.`, order: safeNum(o) });
     try {
       let d: any;
